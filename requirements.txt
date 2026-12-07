@@ -47,8 +47,6 @@ omegaconf==2.3.1
 # against HDF5: ``conda install hdf5 pkgconfig`` then ``HDF5_DIR=$CONDA_PREFIX``.
 h5py==3.16.0
 tifffile==2026.11.16
-pynrrd==1.1.4
-nibabel==5.5.0
 pillow==13.0.0
 cloud-volume==12.16.2
 
@@ -59,7 +57,6 @@ scikit-learn==1.9.1
 scikit-image==0.26.0
 
 # Experiment tracking
-wandb==0.31.2
 tensorboard==2.21.0
 
 # Visualization
@@ -67,9 +64,6 @@ matplotlib==3.11.2
 
 # Optional visualizer -- FastAPI + WebGL QA viewer, not on the
 # training/inference path.
-fastapi==0.165.0
-uvicorn==0.54.0
-pydantic==2.14.4
 
 # VoxelDiT2-3D backbone (neurons.models.voxeldit2).  timm builds the frozen
 # DINOv3 grounding encoder (vit_small_patch16_dinov3_qkvb.lvd1689m) and
@@ -82,7 +76,6 @@ safetensors==0.8.0
 
 # HTTP / networking
 charset-normalizer==3.5.3
-chardet==7.7.0
 
 # Utilities
 rich==15.0.0
@@ -91,3 +84,13 @@ tqdm==4.70.1
 # Dev / testing
 pytest==9.2.0
 pytest-cov==7.1.0
+transformers==5.21.0
+
+# Imported lazily (Mutex Watershed JIT, GPU transforms, neurons.viz); versions
+# resolved by a pip dry run against the installed pins on Python 3.14 / CUDA 13.4.
+numba==0.68.1
+cucim-cu13==26.10.0
+warp-lang==1.20.0
+usd-core==26.11
+kimimaro==5.9.0
+zmesh==1.15.0

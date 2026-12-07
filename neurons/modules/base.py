@@ -549,10 +549,11 @@ class BaseCircuitModule(pl.LightningModule):
         # Mutex Watershed over the predicted affinities, restricted to the
         # GT foreground (isolates agglomeration quality from the sem head).
         # Head emits aff as raw logits -> sigmoid to probabilities for MWS.
+        # One device-to-host copy; the four metrics below then read host memory.
         ins_pred = self.agglomerator(
             head_pred[:, self.criterion.aff_slice].sigmoid().float(), fg_mask,
-        )
-        ins_gt = targets["labels"]
+        ).cpu()
+        ins_gt = targets["labels"].cpu()
         metric = f"{prefix}/ins/metric"
         self._accum(f"{metric}/ari", compute_per_batch_ari(ins_pred, ins_gt), bs)
         self._accum(f"{metric}/ami", compute_per_batch_ami(ins_pred, ins_gt), bs)

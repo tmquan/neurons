@@ -79,7 +79,7 @@ def download_checkpoint(
 
 def read_2d_state_dict(path: Path) -> Dict[str, torch.Tensor]:
     """The denoiser weights of a PixelDiT2 Lightning checkpoint (EMA when present)."""
-    ckpt = torch.load(str(path), map_location="cpu", weights_only=False, mmap=True)
+    ckpt = torch.load(str(path), map_location="cpu", weights_only=True, mmap=True)
     state = ckpt.get("state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
     for prefix in ("ema_denoiser.", "denoiser.", ""):
         picked = {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}

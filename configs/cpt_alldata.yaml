@@ -225,7 +225,13 @@ model:
   head_channels: 32            # len(loss.seg.offsets)=30 + sem + raw
   feature_size: 64
   pixel_channels: 16           # unpatchified DiT features fed to the head
-  dropout: 0.5
+  # Same architecture as sft_alldata.yaml (the warm start needs identical shapes).
+  text_encoder: google-t5/t5-small
+  text_cache_dir: ${oc.env:HOME}/.cache/neurons/t5
+  pixel_decoder: trilinear
+  highres_skip_channels: 16
+  highres_skip_dilations: [1, 2, 4, 8]
+  dropout: 0.2
   # Inflate the released 2-D nvidia/PixelDiT2-ImageNet H/16 (256 px) weights
   # to 3-D; false trains the same geometry from random init.
   pretrained: true
@@ -238,7 +244,8 @@ model:
   grounding_encoder: dinov3_vits16
   grounding_axes: [z, y, x]
   grounding_slice_stride: 4
-  gradient_checkpointing: false
+  # Same as sft_alldata.yaml: the trilinear head's full-res skip stem needs dit + head recompute at batch 4.
+  gradient_checkpointing: true
   # The task forward reads the DiT at the degraded endpoint of the flow.
   feature_timestep: 1.0
 

@@ -594,7 +594,7 @@ def test_clear_geometry_keeps_the_volumes_on_the_device():
     assert s._vol_gpu[1] is stored                              # not uploaded again
 
 
-@pytest.mark.parametrize("name", ["snemi3d", "cremi_a", "microns"])
+@pytest.mark.parametrize("name", ["snemi3d", "cremi3d", "microns"])
 def test_sample_file_slices_are_exact_in_both_spaces(name):
     """The same statement on a crop of a real sample file, with the voxel size read from the file."""
     h5py = pytest.importorskip("h5py")

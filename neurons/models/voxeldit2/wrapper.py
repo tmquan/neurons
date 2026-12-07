@@ -222,6 +222,9 @@ class VoxelDiT2Wrapper3D(nn.Module):
         if pretrained:
             self._load_pretrained(checkpoint, cache_dir, hf_token)
         self.dit.to(self._dtype)
+        if self.dit.dino_conditioner is not None:
+            # Frozen grounding encoder stays fp32; its tokens are cast to the projection dtype in forward.
+            self.dit.dino_conditioner.encoder.float()
 
         depth = self.dit.depth
         if feature_layers is not None:

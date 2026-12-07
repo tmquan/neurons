@@ -8,7 +8,7 @@ reports, per volume, the largest-instance fraction of the accepted crops
 (mean and share >= 0.5 / >= 0.8), seconds per crop, and how often the
 large-object stage ran out of retries and fell back to a normal draw.
 
-    python scripts/probe_large_object_sampling.py --config-name sft_alldata_r2 \
+    python scripts/probe_large_object_sampling.py --config-name sft_alldata \
         --n 48 --prob 0.25 --min-frac 0.5
 """
 

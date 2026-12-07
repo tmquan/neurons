@@ -43,8 +43,12 @@ class PromptEncoder:
         self._tokenizer = None
         self._cache: Dict[str, torch.Tensor] = {}
         self._feature_file = self._feature_path(self.name, cache_dir)
+        self.reload()
+
+    def reload(self) -> None:
+        """Read the feature file (another rank may have written new prompts)."""
         if os.path.isfile(self._feature_file):
-            self._cache.update(torch.load(self._feature_file, map_location="cpu"))
+            self._cache.update(torch.load(self._feature_file, map_location="cpu", weights_only=True))
             logger.info("Loaded %d prompt features from %s",
                         len(self._cache), self._feature_file)
 

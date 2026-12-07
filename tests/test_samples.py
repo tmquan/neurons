@@ -55,7 +55,7 @@ def test_samples_dir_is_the_repository_folder_or_the_environment_variable():
 def test_list_samples_follows_the_manifest():
     names = S.list_samples()
     assert names == [entry["name"] for entry in S.manifest()["samples"]]
-    assert names == ["snemi3d", "cremi_a", "microns"]
+    assert names == ["snemi3d", "cremi3d", "microns"]
     assert len(names) == len(set(names))
     for entry in S.manifest()["samples"]:
         assert (S.samples_dir() / entry["file"]).is_file(), entry["file"]
@@ -97,8 +97,8 @@ def test_snemi3d_arrays_grid_and_attributes():
 
 
 def test_voxvalue_is_the_clipped_window_and_leaves_rawvalue_untouched():
-    # cremi_a has grey values on both sides of its window (20, 199), so the clip is exercised
-    c = sample("cremi_a")
+    # cremi3d has grey values on both sides of its window (20, 199), so the clip is exercised
+    c = sample("cremi3d")
     lo, hi = c.norm_window
     assert (lo, hi) == (20.0, 199.0)
     assert c.raw.min() < lo and c.raw.max() > hi
@@ -166,7 +166,7 @@ def test_mask_is_boolean_full_size_and_one_piece_by_default():
 
 def test_skeleton_subjects_come_from_the_file():
     assert sample("snemi3d").skeleton_subjects == (10, 2, 5)
-    assert sample("cremi_a").skeleton_subjects == (30, 5, 2)
+    assert sample("cremi3d").skeleton_subjects == (30, 5, 2)
     assert sample("microns").skeleton_subjects == (31, 12, 4)
     assert sample("snemi3d").skeleton_subjects == tuple(sample("snemi3d").attrs["skeleton_subject_ids"])
 

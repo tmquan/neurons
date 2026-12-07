@@ -1,16 +1,19 @@
 #!/usr/bin/env python
 """
-neurons pretraining entry point.
+neurons training entry point.
 
 Loads a Hydra config, builds the joint datamodule + VoxelDiT2-3D Lightning
 module + trainer, then calls ``trainer.fit(...)``.
 
+Two configs: ``cpt_alldata`` (self-supervised continued pretraining, the
+default) and ``sft_alldata`` (joint reconstruction + instance segmentation).
+
 Examples
 --------
-    python scripts/train.py --config-name pretrain_snemi3d
-    python scripts/train.py --config-name pretrain_snemi3d training.devices=1 training.fast_dev_run=true
-    python scripts/train.py --config-name pretrain_snemi3d training.resume_from_checkpoint=<run_dir>/checkpoints/last.ckpt
-    python scripts/train.py --config-name pretrain_snemi3d +ckpt_path=<run_dir>/checkpoints/last.ckpt
+    python scripts/train.py --config-name cpt_alldata
+    python scripts/train.py --config-name cpt_alldata training.devices=1 training.fast_dev_run=true
+    python scripts/train.py --config-name cpt_alldata training.resume_from_checkpoint=<run_dir>/checkpoints/last.ckpt
+    python scripts/train.py --config-name sft_alldata ckpt_path=<cpt_run_dir>/checkpoints/final_model.ckpt
 """
 
 from __future__ import annotations
@@ -363,6 +366,7 @@ def _resolve_checkpoint(cfg: DictConfig, module: pl.LightningModule) -> Optional
         raise ValueError("Use either ckpt_path_skip_prefixes or ckpt_path_only_prefixes, not both.")
 
     console.log(f"Loading model weights from checkpoint: {weights_only_ckpt}")
+    # shortcut: weights_only=False because our own Lightning checkpoints hold OmegaConf/defaultdict objects; only load checkpoints from trusted runs. Upgrade: save a tensors-only state_dict file.
     ckpt = torch.load(weights_only_ckpt, map_location="cpu", weights_only=False)
     state_dict = ckpt.get("state_dict", ckpt)
     if skip_prefixes:
@@ -399,6 +403,12 @@ def _save_trainer_checkpoint(trainer: pl.Trainer, path: Path) -> None:
     trainer.save_checkpoint(str(path))
 
 
+def _save_weights_rank0(module: pl.LightningModule, path: Path) -> None:
+    """Rank 0 writes the weights alone. No collective, so other ranks stuck in a failed all-reduce cannot block it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"state_dict": module.state_dict()}, path)
+
+
 def run_fit_with_recovery(
     trainer: pl.Trainer,
     module: pl.LightningModule,
@@ -415,14 +425,10 @@ def run_fit_with_recovery(
         return False
     except Exception as exc:
         console.log(f"[red]Training failed: {exc}[/red]")
-        recovery = output_dir / "checkpoints" / "crash_recovery.ckpt"
-        try:
-            _save_trainer_checkpoint(trainer, recovery)
-            if trainer.is_global_zero:
-                console.log(f"Recovery checkpoint written to {recovery}")
-        except Exception as save_err:  # noqa: BLE001 -- best effort
-            if trainer.is_global_zero:
-                console.log(f"[red]Could not save recovery checkpoint: {save_err}[/red]")
+        if trainer.is_global_zero:
+            recovery = output_dir / "checkpoints" / "crash_recovery.ckpt"
+            _save_weights_rank0(module, recovery)
+            console.log(f"Recovery weights written to {recovery}")
         raise
 
 
@@ -448,14 +454,22 @@ def _write_run_provenance(run_dir: Path) -> None:
     (run_dir / "git_diff.patch").write_text(_git("diff", "HEAD"))
 
 
-@hydra.main(version_base=None, config_path="../configs", config_name="pretrain_snemi3d")
+@hydra.main(version_base=None, config_path="../configs", config_name="cpt_alldata")
 def main(cfg: DictConfig) -> None:
     _install_runtime_patches()
 
     console.rule("neurons - VoxelDiT2-3D pretraining")
     console.print(OmegaConf.to_yaml(cfg))
 
-    timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    # One run folder for every rank: child ranks inherit NEURONS_RUN_TS; other nodes share the
+    # launcher's job id (SLURM, or torchrun --rdzv-id), else export NEURONS_RUN_TS on every node.
+    rdzv = os.environ.get("TORCHELASTIC_RUN_ID", "none")
+    slurm = ".".join(filter(None, (os.environ.get("SLURM_JOB_ID"), os.environ.get("SLURM_STEP_ID"))))
+    job_id = slurm or (rdzv if rdzv != "none" else None)
+    timestamp = os.environ.setdefault(
+        "NEURONS_RUN_TS",
+        f"job-{job_id}" if job_id else datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S"),
+    )
     run_dir = Path(cfg.get("output_dir", "outputs")) / f"{timestamp}_{cfg.get('experiment_name', 'run')}"
     run_dir.mkdir(parents=True, exist_ok=True)
     _write_run_provenance(run_dir)
@@ -488,9 +502,11 @@ def main(cfg: DictConfig) -> None:
     )
 
     final_path = Path(cfg.output_dir) / "checkpoints" / "final_model.ckpt"
-    if trainer.is_global_zero and not completed:
-        console.log("[yellow]WARNING: saving checkpoint from an interrupted run.[/yellow]")
-    _save_trainer_checkpoint(trainer, final_path)
+    if completed:
+        _save_trainer_checkpoint(trainer, final_path)  # all ranks finished fit, so the barrier is safe
+    elif trainer.is_global_zero:
+        console.log("[yellow]WARNING: saving weights from an interrupted run.[/yellow]")
+        _save_weights_rank0(module, final_path)
     if trainer.is_global_zero:
         console.log(f"Final model saved: {final_path}")
 

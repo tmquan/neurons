@@ -162,14 +162,14 @@ class VoxelDiT2_3D(nn.Module):
         return tuple(int(s) // p for s, p in zip(spatial, self.patch_size))  # type: ignore[return-value]
 
     def fetch_pos(self, grid: Size3, device, num_context_tokens: int = 0) -> torch.Tensor:
-        key = (grid, num_context_tokens)
+        key = (grid, num_context_tokens, str(device))
         if key not in self._pos_cache:
             pos = precompute_freqs_cis_3d(self.head_dim, grid)
             if num_context_tokens > 0:
                 identity = torch.ones(num_context_tokens, pos.shape[-1], dtype=pos.dtype)
                 pos = torch.cat([identity, pos], dim=0)
-            self._pos_cache[key] = pos
-        return self._pos_cache[key].to(device)
+            self._pos_cache[key] = pos.to(device)
+        return self._pos_cache[key]
 
     def _class_embedding(self, y: Optional[torch.Tensor], batch: int, device) -> torch.Tensor:
         if y is None:

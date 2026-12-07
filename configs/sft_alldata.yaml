@@ -2,9 +2,8 @@
 # sft_alldata.yaml  --  VoxelDiT2-3D (H/16, ~1B) joint reconstruction +
 # instance-segmentation fine-tuning on SNEMI3D, CREMI and MICrONS
 # =====================================================================
-# sft_snemi3d.yaml plus CREMI3D and MICrONS.  The optimiser, the schedule
-# and the SNEMI volumes are unchanged.  ``balance: dataset`` gives each
-# dataset name an equal share of its branch.
+# ``balance: dataset`` gives each dataset name an equal share of its branch
+# (``data.dataset_weights`` rescales individual datasets).
 #
 #   sft  SNEMI3D AC4 (filled, 30x6x6), the Kasthuri cylinder (gapped), CREMI
 #        A and B (filled, 40x4x4) and 7 MICrONS crops (filled, 40x8x8).
@@ -19,11 +18,14 @@
 # filled) with C+ padded as its image-only test; one MICrONS crop (x70000,
 # filled) as the labeled MICrONS test.
 #
-# Start from the pretrain weights (weights-only warm start; the head is
-# unchanged, so every key loads):
+# Start from the cpt_alldata weights (weights-only warm start; the head has
+# the same 32 channels, so shapes match):
 #
-#   python scripts/train.py --config-name sft_snemi3d \
-#     ckpt_path=<cpt run>/checkpoints/last.ckpt
+#   python scripts/train.py --config-name sft_alldata \
+#     ckpt_path=<cpt run>/checkpoints/final_model.ckpt
+#
+# ``ckpt_path_skip_prefixes`` below re-initialises the last head layer
+# (``model.head.block.4.``) on load; set it to ``[]`` to load every key.
 #
 # With ``ckpt_path: null`` the run starts from the inflated 2-D
 # PixelDiT2 weights (``model.pretrained``) instead.
@@ -224,7 +226,7 @@ data:
         native_resolution: [40, 4, 4]
         imaging: ssTEM
   val_batch_size: 4
-  # One group per dataset name: 4 SNEMI3D groups x 16 crops / batch 2 = 32 batches.
+  # One group per dataset name; val_num_samples crops per group, val_batch_size per batch.
   val_balance: dataset
   val_num_samples: 100
   val_volumes:
@@ -320,7 +322,7 @@ model:
   # Batch 4 per GPU OOMs at 256^3 without recompute (the head's wide full-res
   # stem pushes past 248 GiB).  Measured peak with dit + head recompute:
   # 183.9 GiB at batch 4 (same effective batch, ~1.3x step time).
-  gradient_checkpointing: false
+  gradient_checkpointing: true
   # The task forward reads the DiT at the degraded endpoint of the flow.
   feature_timestep: 1.0
 
@@ -339,7 +341,7 @@ optimizer:
     hold_epochs: 20
   dit_backbone_lr: 1.0e-4
 
-# Joint3DReconSegLoss.  Same weights as cpt_snemi3d.yaml except the affinity:
+# Joint3DReconSegLoss.  Same weights as cpt_alldata.yaml except the affinity:
 # weight_seg is 1, so the 30-offset affinity and the foreground head run on
 # sft batches, and weight_sft is 5 to match weight_ssl (0 would zero that
 # branch, affinity included).
@@ -358,7 +360,7 @@ loss:
   type: joint3d
   recon_loss: l1
   weight_rec: 1.0
-  weight_dif: 0.0
+  weight_dif: 0.1
   diffusion_steps: 35
   weight_seg: 1.0
   weight_ssl: 5.0
@@ -472,7 +474,7 @@ training:
   accumulate_grad_batches: 1
   val_check_interval: 1.0
   limit_train_batches: 500
-  # 32 val batches (see val_num_samples); 40 covers the per-rank shard.
+  # Caps the batches per validation epoch (set by val_num_samples / val_batch_size).
   limit_val_batches: 40
   check_val_every_n_epoch: 10
   num_sanity_val_steps: 2

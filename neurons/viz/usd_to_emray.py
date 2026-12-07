@@ -36,7 +36,8 @@ from .samples import samples_dir
 from .stage import LAYERS, SH_C0, SPLAT_TYPE, linear_to_srgb, slice_lut8
 
 _NOT_DRAWN = {"", "Xform", "Scope", "Material", "Shader", "NodeGraph", "Camera", "GeomSubset"}
-_VOLUMES = {}        # (file, its modification time, dataset, box) -> array read from HDF5, kept for the process
+_VOLUMES = {}        # (file, its modification time, dataset, box) -> array read from HDF5, least recently used first
+MAX_VOLUMES = 6      # arrays kept; the least recently used goes first, as view.MAX_SCENES
 
 # the 6 faces of the cube [-1, 1]^3, 4 corners each, in order around the face
 _CUBE_QUADS = np.array([[[(s if a == axis else (u if a == (axis + 1) % 3 else v)) for a in range(3)]
@@ -182,7 +183,9 @@ def load_volume(dataset_prim: Usd.Prim, dataset: str, volumes=None) -> np.ndarra
                 if dataset not in f:
                     raise KeyError(f"{path} has no dataset /{dataset}")
                 _VOLUMES[key] = f[dataset][k0:k0 + nz, j0:j0 + ny, i0:i0 + nx]
-        array = _VOLUMES[key]
+            while len(_VOLUMES) > MAX_VOLUMES:
+                _VOLUMES.pop(next(iter(_VOLUMES)))
+        array = _VOLUMES[key] = _VOLUMES.pop(key)    # move to the most recently used end
     if tuple(array.shape) != (nz, ny, nx):
         raise ValueError(f"the /{dataset} array for {dataset_prim.GetPath()} has shape {tuple(array.shape)}, "
                          f"the stage says {(nz, ny, nx)} (z, y, x)")

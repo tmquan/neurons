@@ -224,10 +224,12 @@ def _label_to_rgb(labels: torch.Tensor) -> torch.Tensor:
     """
     B, H, W = labels.shape
     flat = rearrange(labels, "b h w -> (b h w)").long()
-    n_labels = flat.max().item() + 1
+    # Palette per distinct id: raw 64-bit instance ids would otherwise size a huge table.
+    uniq, inv = torch.unique(flat, return_inverse=True)
+    n_labels = uniq.numel()
 
     GOLDEN_RATIO = 0.618033988749895
-    ids = torch.arange(n_labels, device=labels.device, dtype=torch.float32)
+    ids = uniq.to(torch.float32)
     hue = (ids * GOLDEN_RATIO) % 1.0
 
     gen = torch.Generator(device=labels.device).manual_seed(0)
@@ -236,9 +238,9 @@ def _label_to_rgb(labels: torch.Tensor) -> torch.Tensor:
     val = 0.75 + 0.25 * rand[:, 1]                                # [0.75, 1.00]
 
     palette = _hsv_to_rgb(hue, sat, val)                           # [n_labels, 3]
-    palette[0] = 0.0                                               # background → black
+    palette[uniq == 0] = 0.0                                       # background → black
 
-    rgb = palette[flat]
+    rgb = palette[inv]
     return rearrange(rgb, "(b h w) c -> b c h w", b=B, h=H, w=W)
 
 

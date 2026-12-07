@@ -47,6 +47,9 @@ def _contingency_table(
     """
     from scipy.sparse import coo_matrix
 
+    # Compact ids first: raw 64-bit instance ids would make the dense shape huge.
+    _, true = np.unique(true, return_inverse=True)
+    _, pred = np.unique(pred, return_inverse=True)
     n = len(pred)
     cont = coo_matrix(
         (np.ones(n, dtype=np.float64), (true.astype(np.int64), pred.astype(np.int64))),

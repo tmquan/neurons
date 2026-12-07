@@ -1,18 +1,15 @@
 """TensorBoard visualisation for the joint reconstruction + segmentation recipe.
 
-:class:`Joint3DImageLogger` extends :class:`ImageLogger` for the two-branch
+:class:`Joint3DImageLogger` is the logger for the two-branch
 :class:`~neurons.modules.Joint3DModule`.  Every epoch it captures the first
 ``ssl`` batch AND the first ``sft`` batch and renders BOTH, each under a
-task-namespaced tag ``{stage}/{mode}/{task}/...``.  On validation, once a
-SNEMI or MICRONS batch has been seen, those crops replace the first-batch
-panels.  Their planes are the slices with the strongest membrane texture,
-under ``{stage}/{mode}/{ssl,sft}/{SNEMI3D,MICRONS}/...``:
+task-namespaced tag ``{stage}/{mode}/{task}/...``.  Validation panels come
+from the first batch of each task on this rank only.
 
 * **both branches** -- reconstruction panels, each as the three orthogonal
-  planes (``xy`` / ``xz`` / ``yz``) on the 4 nm grid only: the mid-planes,
-  or the texture-picked planes on textured validation.  A source or target
-  that is coarser than 4 nm is nearest-upsampled onto that grid before the
-  plane is drawn.  That resample is display only; the L1 stays on the
+  planes (``xy`` / ``xz`` / ``yz``) on the 4 nm grid only: the mid-planes.
+  A source or target that is coarser than 4 nm is nearest-upsampled onto
+  that grid before the plane is drawn.  That resample is display only; the L1 stays on the
   native crop::
 
       {stage}/automatic/{ssl,sft}/true/image/{xy,xz,yz}    source (degraded on ssl)
@@ -44,13 +41,12 @@ The ``ssl`` branch is label-free, so it shows only the reconstruction panels.
 Both branches also log the ``volume`` and ``prompt`` text cards.
 """
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Sequence
 
+import pytorch_lightning as pl
 import torch
 from einops import rearrange, repeat
 
-from neurons.callbacks.tensorboard.heads import _add_aff_panels, aff_panel_indices
-from neurons.callbacks.tensorboard.image_logger import ImageLogger
 from neurons.callbacks.tensorboard.tags import TagContext
 from neurons.callbacks.tensorboard.viz import (
     _label_to_rgb,
@@ -59,7 +55,6 @@ from neurons.callbacks.tensorboard.viz import (
     _orthogonal_texture_planes,
     _resize_2d,
     _to_2d,
-    texture_fracs,
 )
 from neurons.losses import AFFINITY_OFFSETS, N_PULL, offset_names
 from neurons.utils.seam import seam_ratio
@@ -150,7 +145,39 @@ def _log_ortho_planes(
         tb.add_images(ctx.tag(f"{tag}/{name}"), rgb, global_step=epoch)
 
 
-class Joint3DImageLogger(ImageLogger):
+def _add_aff_panels(
+    tb: Any,
+    head: TagContext,
+    aff_3d: torch.Tensor,
+    indices: Sequence[int],
+    *,
+    names: Sequence[str],
+    mask_2d: torch.Tensor,
+    epoch: int,
+    tag_prefix: str,
+    size: Optional[Sequence[int]] = None,
+    frac: Optional[torch.Tensor] = None,
+) -> None:
+    """Affinity panels for one depth slice (a curated channel subset).
+
+    When ``size=(H, W)`` is given, each panel (and the mask) is upsampled to
+    that size so affinity panels match the finest panel on the TB grid.
+    ``frac`` (per-sample relative depth in ``[0, 1]``) selects the display
+    slice; ``None`` keeps the central slice.
+    """
+    aff_2d = _to_2d(aff_3d, frac).clamp(0.0, 1.0)
+    if size is not None:
+        aff_2d = _resize_2d(aff_2d, size, mode="bilinear")
+        mask_2d = _resize_2d(mask_2d, size, mode="nearest")
+    for k in indices:
+        panel = repeat(aff_2d[:, k:k + 1] * mask_2d, "b 1 h w -> b 3 h w")
+        tb.add_images(
+            head.tag(f"{tag_prefix}/{names[k]}"), panel, global_step=epoch,
+        )
+
+
+
+class Joint3DImageLogger(pl.Callback):
     """Task-aware TensorBoard logger for :class:`Joint3DModule`.
 
     Logs **both** branches every epoch: it captures the first ``ssl`` batch and
@@ -164,18 +191,20 @@ class Joint3DImageLogger(ImageLogger):
     after sanity validation.
     """
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self, every_n_epochs: int = 1, max_images: int = 4, spatial_dims: int = 3,
+        mode: str = "automatic",
+    ) -> None:
+        super().__init__()
+        self.every_n_epochs = max(every_n_epochs, 1)
+        self.max_images = max_images
+        self.spatial_dims = spatial_dims
+        self.mode = mode
+
         # First batch of EACH task per epoch, keyed by task name.  Replaces the
         # parent's single first-batch capture so both ssl + sft panels log.
         self._train_batches: Dict[str, Any] = {}
         self._val_batches: Dict[str, Any] = {}
-        # Validation image panels for these datasets, kept when a later batch
-        # of the same dataset has stronger in-plane texture.  Rank 0 writes
-        # them under ``{stage}/{mode}/ssl/{dataset}/...``.
-        self._texture_datasets = ("MICRONS", "SNEMI3D")
-        self._val_texture: Dict[str, Any] = {}
-
     # ------------------------------------------------------------------
     # Per-task batch capture (all ranks).  Training schedules differ by rank,
     # so each rank may capture a different task.  Pretrain has one task, and
@@ -183,6 +212,57 @@ class Joint3DImageLogger(ImageLogger):
     # Validation gives batch k to rank k % world_size, so rank 0 still
     # receives the first batch of the first group.
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _detach_batch(batch: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            k: v.detach().cpu() if isinstance(v, torch.Tensor) else v
+            for k, v in batch.items()
+        }
+
+    @staticmethod
+    def _resolve_autocast_dtype(trainer: pl.Trainer, pl_module: pl.LightningModule):
+        """Autocast dtype for the epoch-end viz forward.
+
+        Mirrors the dtype the model actually computes in so the panels
+        match training:
+
+        1. the backbone's own ``model._dtype`` (the wrapper sets this to
+           bf16/fp16/fp32), else
+        2. the trainer's mixed-precision setting (``bf16-mixed`` -> bf16,
+           ``16-mixed`` -> fp16), else
+        3. bf16 -- a safe default whose wide range never overflows.
+
+        Never defaults to fp16 (the ``torch.amp.autocast`` default on CUDA),
+        whose narrow range turns a bf16-trained forward into Inf/NaN.
+        """
+        model_dtype = getattr(getattr(pl_module, "model", None), "_dtype", None)
+        if isinstance(model_dtype, torch.dtype):
+            return model_dtype
+
+        precision = str(getattr(trainer, "precision", "")).lower()
+        if "bf16" in precision:
+            return torch.bfloat16
+        if "16" in precision:
+            return torch.float16
+        return torch.bfloat16
+
+    def _get_tb(self, trainer: pl.Trainer):
+        """Return the TensorBoard writer, a rank>0 dummy experiment, or None.
+
+        ``None`` means the trainer has no logger, or ``experiment`` has no
+        ``add_images``.  Lightning's TensorBoard logger returns a
+        ``_DummyExperiment`` off rank 0; that object still exposes
+        ``add_images`` (a no-op), so this is not ``None`` there.
+        """
+        logger = trainer.logger
+        if logger is None:
+            return None
+        tb = getattr(logger, "experiment", None)
+        if tb is None or not hasattr(tb, "add_images"):
+            return None
+        return tb
+
 
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx) -> None:
         t = self._resolve_task(batch.get("task"))
@@ -195,12 +275,6 @@ class Joint3DImageLogger(ImageLogger):
         t = self._resolve_task(batch.get("task"))
         if t not in self._val_batches:
             self._val_batches[t] = self._detach_batch(batch)
-        names = self._batch_datasets(batch)
-        if len(names) == 1 and names[0] in self._texture_datasets:
-            score = self._texture_score(batch)
-            kept = self._val_texture.get(names[0])
-            if kept is None or score > kept[0]:
-                self._val_texture[names[0]] = (score, self._detach_batch(batch))
 
     @torch.no_grad()
     def on_train_epoch_end(self, trainer, pl_module) -> None:
@@ -209,24 +283,10 @@ class Joint3DImageLogger(ImageLogger):
 
     @torch.no_grad()
     def on_validation_epoch_end(self, trainer, pl_module) -> None:
-        # SNEMI and MICRONS panels replace the first-batch fallback once a
-        # textured crop from either dataset has been seen.  Sanity validation
-        # only draws the first batches, so it still logs that fallback.
-        if self._val_texture:
-            batches = {
-                name: self._val_texture[name][1] for name in sorted(self._val_texture)
-            }
-            self._run_all_tasks(
-                trainer, pl_module, batches, stage="val", texture=True,
-            )
-        else:
-            self._run_all_tasks(trainer, pl_module, self._val_batches, stage="val")
+        self._run_all_tasks(trainer, pl_module, self._val_batches, stage="val")
         self._val_batches = {}
-        self._val_texture = {}
 
-    def _run_all_tasks(
-        self, trainer, pl_module, batches, *, stage: str, texture: bool = False,
-    ) -> None:
+    def _run_all_tasks(self, trainer, pl_module, batches, *, stage: str) -> None:
         epoch = trainer.current_epoch
         if epoch % self.every_n_epochs != 0:
             return
@@ -236,39 +296,12 @@ class Joint3DImageLogger(ImageLogger):
         try:
             # Sorted key order -> identical forward sequence on every rank.
             for key in sorted(batches):
-                self._run_visualization(
-                    tb, trainer, pl_module, batches[key], stage=stage,
-                    panel_head=key if texture else None,
-                    texture=texture,
-                )
+                self._run_visualization(tb, trainer, pl_module, batches[key], stage=stage)
         finally:
             if was_training:
                 pl_module.train()
 
-    @staticmethod
-    def _batch_datasets(batch) -> list:
-        names = batch.get("dataset")
-        if names is None:
-            return []
-        if isinstance(names, str):
-            return [names]
-        return [str(name) for name in list(names)]
-
-    @staticmethod
-    def _texture_score(batch) -> float:
-        """Best in-plane neighbour difference of the clean crop, else the input."""
-        src = batch.get("recon_image")
-        if src is None:
-            src = batch.get("image")
-        if not isinstance(src, torch.Tensor):
-            return 0.0
-        _fracs, score = texture_fracs(src)
-        return score
-
-    def _run_visualization(
-        self, tb, trainer, pl_module, batch, *, stage: str,
-        panel_head: str = None, texture: bool = False,
-    ):
+    def _run_visualization(self, tb, trainer, pl_module, batch, *, stage: str):
         task = self._resolve_task(batch.get("task"))
         device_type = str(pl_module.device).split(":")[0]
         autocast_enabled = device_type == "cuda"
@@ -310,7 +343,9 @@ class Joint3DImageLogger(ImageLogger):
             few_fn = getattr(getattr(pl_module, "model", None), "few_step_reconstruct", None)
             field_w = float(getattr(crit_cfg, "weight_dif", 0.0) or 0.0)
             diffusion_steps = int(getattr(crit_cfg, "diffusion_steps", 1) or 1)
-            if callable(few_fn) and field_w > 0 and diffusion_steps > 0:
+            # Euler costs diffusion_steps DiT forwards per sample: draw it only on validation epochs.
+            euler_epoch = pl_module.current_epoch % (getattr(trainer, "check_val_every_n_epoch", 1) or 1) == 0
+            if callable(few_fn) and field_w > 0 and diffusion_steps > 0 and euler_epoch:
                 few_parts = [
                     few_fn(images[i:i + 1], steps=diffusion_steps, **_prompt_kw(batch, i))
                     for i in range(n)
@@ -326,7 +361,7 @@ class Joint3DImageLogger(ImageLogger):
         # Namespace every panel by task -> {stage}/{mode}/{ssl|sft}/... so the
         # ssl and sft renders coexist in TensorBoard instead of overwriting.
         # Textured val panels add the dataset: ``.../ssl/SNEMI3D/...``.
-        head_name = f"{task}/{panel_head}" if panel_head else task
+        head_name = task
         ctx = TagContext(stage=stage, mode=self.mode, head=head_name)
         epoch = pl_module.current_epoch
 
@@ -372,12 +407,7 @@ class Joint3DImageLogger(ImageLogger):
         # Seg panels still share the fine in-plane size so labels line up with xy.
         fine_size = tuple(int(s) for s in images.shape[-3:])
         target_hw = (fine_size[1], fine_size[2])
-        fracs = None
-        if texture:
-            src = batch.get("recon_image")
-            if not isinstance(src, torch.Tensor):
-                src = images
-            fracs, _score = texture_fracs(src[:n])
+        fracs = None  # mid-planes; texture-picked planes are no longer selected
 
         # ---- reconstruction panels (both branches) ----
         # Orthogonal planes: xy (fixed z), xz (fixed y), yz (fixed x).

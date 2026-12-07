@@ -185,6 +185,19 @@ class Joint3DModule(BackboneModule):
             return
         self._accum(name, value, weight)
 
+    def on_fit_start(self) -> None:
+        """Encode every prompt on rank 0 only; the other ranks read its feature file."""
+        super().on_fit_start()
+        enc = getattr(self.model, "_prompt_encoder", None)
+        dm = getattr(self.trainer, "datamodule", None)
+        if enc is None or not callable(getattr(dm, "prompts", None)):
+            return
+        prompts = dm.prompts()
+        if prompts and self.trainer.is_global_zero:
+            enc(prompts, self.device)
+        self.trainer.strategy.barrier("prompt_features")
+        enc.reload()
+
     def on_validation_epoch_start(self) -> None:
         super().on_validation_epoch_start()
         for name in self._val_dataset_names():

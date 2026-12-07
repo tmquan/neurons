@@ -100,9 +100,10 @@ class TimestepProjection(nn.Module):
         self._pos_cache: Dict[Size3, torch.Tensor] = {}
 
     def fetch_pos(self, grid: Size3, device) -> torch.Tensor:
-        if grid not in self._pos_cache:
-            self._pos_cache[grid] = precompute_freqs_cis_3d(self.head_dim, grid)
-        return self._pos_cache[grid].to(device)
+        key = (grid, str(device))
+        if key not in self._pos_cache:
+            self._pos_cache[key] = precompute_freqs_cis_3d(self.head_dim, grid).to(device)
+        return self._pos_cache[key]
 
     def forward(self, tokens: torch.Tensor, t: torch.Tensor, grid: Size3) -> torch.Tensor:
         x = self.input_proj(tokens)

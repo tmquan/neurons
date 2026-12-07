@@ -777,6 +777,7 @@ def mws_th(
         lo, hi = bounds[bi], bounds[bi + 1]
         if hi <= lo:
             continue
+        # shortcut: all push (mutex) edges of a bucket are installed before its pull merges, so order inside a bucket differs from mws_np; use buckets=E or mws_np for exact order
         idx = order[lo:hi]
         bu, bv = eu[idx], ev[idx]
         bpush = ep[idx]
@@ -819,6 +820,12 @@ def mws_th(
             bestw.scatter_reduce_(0, cj_c, w_c, reduce="amax", include_self=True)
             win = w_c == bestw[cj_c]
             src = cj_c[win]; dst = ci_c[win]
+            # Ties: keep one edge per cj so the parallel write has no duplicate index.
+            pos = torch.arange(src.numel(), device=dev)
+            first = torch.full((M,), src.numel(), dtype=torch.int64, device=dev)
+            first.scatter_reduce_(0, src, pos, reduce="amin", include_self=True)
+            one = pos == first[src]
+            src = src[one]; dst = dst[one]
             if not bool((src != dst).any()):
                 break
             parent[src] = dst
@@ -999,6 +1006,7 @@ class MutexWatershed(nn.Module):
         """
         if not self.grow_boundaries:
             return seg
+        # shortcut: grows in voxel units, ignoring anisotropic nm spacing (30x6x6, 40x4x4); upgrade by passing the sample's voxel size as sampling=
         dev = seg.device
         seg_np = seg.detach().cpu().numpy()
         for b in range(seg_np.shape[0]):

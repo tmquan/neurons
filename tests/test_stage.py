@@ -7,7 +7,7 @@ Three stages are built once and shared by the tests:
     real()     samples/snemi3d.h5 with every layer for its first skeleton subject
     phantom()  a 13 x 11 x 7 voxel volume of 6 x 8 x 30 nm (every size different) whose expected
                positions, lengths and covariances are written out by hand in the tests
-Two more samples, cremi_a (10:1) and microns (5:1), are checked as well.  The three core
+Two more samples, cremi3d (10:1) and microns (5:1), are checked as well.  The three core
 samples must be in the samples directory: a missing one is a failure that names NEURONS_SAMPLES.
 
 Environment
@@ -1884,8 +1884,8 @@ def check_other_sample(name, physical_um, index_um, rows_per_section):
                 assert np.array_equal(picture.rgba[..., :3], np.repeat(colours, rows, axis=0)), (name, space, kind, axis)
 
 
-def test_cremi_a_ten_to_one_anisotropy():
-    check_other_sample("cremi_a", (3.072, 3.072, 3.0), (3.072, 3.072, 0.3), rows_per_section=10)     # 40 x 4 x 4 nm
+def test_cremi3d_ten_to_one_anisotropy():
+    check_other_sample("cremi3d", (3.072, 3.072, 3.0), (3.072, 3.072, 0.3), rows_per_section=10)     # 40 x 4 x 4 nm
 
 
 def test_microns_five_to_one_anisotropy():

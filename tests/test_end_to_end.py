@@ -2,7 +2,7 @@
 
     python -m pytest tests/test_end_to_end.py        or        python tests/test_end_to_end.py
 
-For each of the three core samples (snemi3d 30 x 6 x 6 nm, cremi_a 40 x 4 x 4 nm, microns
+For each of the three core samples (snemi3d 30 x 6 x 6 nm, cremi3d 40 x 4 x 4 nm, microns
 40 x 8 x 8 nm) and its first skeleton subject (the neurite that runs across the sections):
 
     samples.load_sample                       rawvalue, voxvalue, instance, the mask of the subject
@@ -54,11 +54,11 @@ sys.path.insert(0, str(REPO))
 
 from neurons.viz.grid import NM_PER_UNIT, SPACES  # noqa: E402
 
-CORE = ("snemi3d", "cremi_a", "microns")
+CORE = ("snemi3d", "cremi3d", "microns")
 # written out by hand for the whole samples: voxel (dz, dy, dx) nm, box (x, y, z) um in both spaces
 EXPECTED = {
     "snemi3d": dict(voxel_zyx_nm=(30.0, 6.0, 6.0), anisotropy=5.0, physical_um=(3.072, 3.072, 3.0), index_um=(3.072, 3.072, 0.6)),
-    "cremi_a": dict(voxel_zyx_nm=(40.0, 4.0, 4.0), anisotropy=10.0, physical_um=(3.072, 3.072, 3.0), index_um=(3.072, 3.072, 0.3)),
+    "cremi3d": dict(voxel_zyx_nm=(40.0, 4.0, 4.0), anisotropy=10.0, physical_um=(3.072, 3.072, 3.0), index_um=(3.072, 3.072, 0.3)),
     "microns": dict(voxel_zyx_nm=(40.0, 8.0, 8.0), anisotropy=5.0, physical_um=(3.072, 3.072, 3.0), index_um=(3.072, 3.072, 0.6)),
 }
 SMALL_EDGE_NM = 768.0          # edge of the block used on the CPU device

@@ -717,30 +717,10 @@ class Joint3DDataModule(pl.LightningDataModule):
         # MICrONS
         if n.startswith("minnie65"):
             return "minnie65"
-        # FlyWire FAFB v783
-        if n.startswith("flywire_"):
-            return "flywire"
         # CREMI: cremi3d_sample_A / A+ -> cremi3d (train) / cremi3d_test (image-only)
         m = re.match(r"^(cremi3d)_sample_[A-Za-z]+(\+?)", n)
         if m:
             return "cremi3d_test" if m.group(2) == "+" else "cremi3d"
-        # FLYEM3D members (hemibrain / malecns carry the name; rest is FIB-25)
-        if n.startswith("flyem3d_hemibrain"):
-            return "flyem3d_hemibrain"
-        if n.startswith("flyem3d_malecns"):
-            return "flyem3d_malecns"
-        if re.match(r"^flyem3d_\d+nm_ssl", n):
-            return "flyem3d_fib25_ssl"
-        if n.startswith("flyem3d"):
-            return "flyem3d_fib25"
-        # COSEM: jrc_<id>_<rx>x<ry>x<rz>nm_... -> jrc_<id>
-        m = re.match(r"^(jrc_[A-Za-z0-9\-]+?)_\d+x\d", n)
-        if m:
-            return m.group(1)
-        # MitoEM2: mitoem2_<subset>_train01 / test01
-        m = re.match(r"^(mitoem2_[a-z]+)_(?:train|test)\d+", n)
-        if m:
-            return m.group(1)
         # Fallback: drop a trailing _x{X}_y{Y}_z{Z} coordinate block.
         m = re.match(r"^(.*?)_x\d+_y\d+_z\d+", n)
         return m.group(1) if m else n
@@ -1030,6 +1010,14 @@ class Joint3DDataModule(pl.LightningDataModule):
         self._train_group_branch = group_branch
         self.balance_rows = rows
         self._log_balance_table(rows, world)
+
+    def prompts(self) -> List[str]:
+        """Every text prompt of the built train / val volumes (call after ``setup``)."""
+        found = set()
+        for ds in (getattr(self, "train_dataset", None), getattr(self, "val_dataset", None)):
+            for sub in getattr(ds, "datasets", []):
+                found.update(h.prompt for h in getattr(sub, "_handles", []) if h.prompt)
+        return sorted(found)
 
     def setup(self, stage: Optional[str] = None) -> None:
         if self.balance == "dataset":

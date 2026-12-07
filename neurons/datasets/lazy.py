@@ -488,7 +488,7 @@ class LazyVolDataset(Dataset):
     def _write_norm_cache(self, handle: _VolumeHandle, vmin: float, vmax: float) -> None:
         import json, os
         p = self._norm_cache_path(handle)
-        tmp = p.with_suffix(p.suffix + ".tmp")
+        tmp = p.with_suffix(f"{p.suffix}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
             with open(tmp, "w") as f:
                 json.dump({"min": vmin, "max": vmax}, f)
@@ -602,15 +602,15 @@ class LazyVolDataset(Dataset):
     def __len__(self) -> int:
         return self.num_samples
 
-    def _pick_volume(self, index: int) -> _VolumeHandle:
-        """Select a volume.
+    def _pick_volume(self, seed: int) -> _VolumeHandle:
+        """Select a volume from ``seed`` (the sample's seed, see ``__getitem__``).
 
         ``volume_sampling="voxels"`` weights by total voxel count (the
         historical behaviour) via ``np.searchsorted`` over the cached
         cumulative-voxels array. ``"uniform"`` gives every volume the
         same probability. Both use ``np.random.default_rng``.
         """
-        rng = np.random.default_rng(index)
+        rng = np.random.default_rng(seed)
         if self.volume_sampling == "uniform":
             return self._handles[int(rng.integers(0, len(self._handles)))]
         total = int(self._cum_voxels_arr[-1])
@@ -758,7 +758,7 @@ class LazyVolDataset(Dataset):
         """
         seed = index if self.deterministic else index + int(torch.randint(0, 2**31, (1,)).item())
         rng = np.random.RandomState(seed)
-        handle = self._pick_volume(index)
+        handle = self._pick_volume(seed)
         spatial = self._spatial_shape(handle)
 
         crop_slices = self._random_patch_slices(spatial, rng)
