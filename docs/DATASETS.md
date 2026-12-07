@@ -10,6 +10,16 @@
 | SNEMI3D | ssSEM | Mouse S1 cortex | SNEMI3D test | 1 | 01 x 1024 x 1024 x 100 | 1024 x 1024 x 100 | 6 x 6 x 30 | 104,857,600 | SSL | Test |
 | Neurons | ssSEM | Mouse S1 cortex | Kasthuri cylinder (cc) | 1 | 01 x 5000 x 2900 x 300 | 5000 x 2900 x 300 | 6 x 6 x 30 | 4,350,000,000 | SFT | Train |
 | Neurons | ssSEM | Mouse S1 cortex | Kasthuri cropping (cc) | 1 | 01 x 5904 x 4816 x 1848 | 5904 x 4816 x 1848 | 6 x 6 x 30 | 52,545,411,072 | SSL | Train |
+| CREMI3D | ssTEM | Drosophila adult brain | CREMI3D A, B | 2 | 02 x 1250 x 1250 x 125 | 1250 x 1250 x 125 | 4 x 4 x 40 | 195,312,500 | SFT | Train |
+| CREMI3D | ssTEM | Drosophila adult brain | CREMI3D C | 1 | 01 x 1250 x 1250 x 125 | 1250 x 1250 x 125 | 4 x 4 x 40 | 195,312,500 | SFT | Test |
+| CREMI3D | ssTEM | Drosophila adult brain | CREMI3D A+, B+ padded | 2 | 02 x 3072 x 3072 x 200 | 3072 x 3072 x 200 | 4 x 4 x 40 | 1,887,436,800 | SSL | Train |
+| CREMI3D | ssTEM | Drosophila adult brain | CREMI3D C+ padded | 1 | 01 x 3072 x 3072 x 200 | 3072 x 3072 x 200 | 4 x 4 x 40 | 1,887,436,800 | SSL | Test |
+| MICRONS | ssTEM | Mouse visual cortex (minnie65) | MICRONS filled | 7 | 07 x 4096 x 4096 x 800 | 4096 x 4096 x 800 | 8 x 8 x 40 | 13,421,772,800 | SFT | Train |
+| MICRONS | ssTEM | Mouse visual cortex (minnie65) | MICRONS x70000_y90000 | 1 | 01 x 4096 x 4096 x 800 | 4096 x 4096 x 800 | 8 x 8 x 40 | 13,421,772,800 | SFT | Test |
+| MICRONS | ssTEM | Mouse visual cortex (minnie65) | MICRONS unlabeled | 4 | 04 x 4096 x 4096 x 800 | 4096 x 4096 x 800 | 8 x 8 x 40 | 13,421,772,800 | SSL | Train |
+
+CREMI3D and MICRONS live in `data/CREMI3D/` and `data/MICRONS/` (same HDF5 layout, key `main`;
+`_filled` segmentations have ids that fill space). The rest of this page is about the SNEMI3D / Kasthuri files.
 
 Files live in `data/SNEMI3D/` (not tracked by git), HDF5 key `main`, array order (z, y, x), uint8
 images. Image files are tagged by contrast: `_em_` = uncorrected intensities from BossDB

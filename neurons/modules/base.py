@@ -12,7 +12,7 @@ All modules in :mod:`neurons.modules` (the ``Joint*3DModule`` recipes) run the s
 
 This module captures that loop so the subclasses only have to declare
 :attr:`_model_cls`, :attr:`_loss_cls` and (optionally) override
-``configure_optimizers`` / freeze-scheduling hooks.
+``_build_model``.
 
 Scalar tag hierarchy
 --------------------
@@ -30,11 +30,14 @@ Zero-weight terms are absent. The joint pretrain logs ``loss/recon`` and
 the reconstruction L1). Joint validation also logs
 ``val/<dataset>/loss/recon``, ``val/<dataset>/loss/flow``, and, once per
 run, ``val/<dataset>/loss/recon_identity``.
-Affinity ``ImageLogger`` image tags share this ``{stage}/{mode}`` prefix.
+Image tags share this ``{stage}/{mode}`` prefix.
 ``Joint3DImageLogger`` adds an ``{ssl,sft}`` segment and logs the
 diagnostic Wan ``conv_out`` as ``pred/wan_decoder``.
 """
 
+import logging
+import os
+import types
 import warnings
 from collections import defaultdict
 from typing import Any, Dict, List, Optional
@@ -54,6 +57,23 @@ from neurons.metrics import (
     compute_per_batch_ted,
 )
 from neurons.losses import AFFINITY_OFFSETS, class_balance_logit_bias
+from neurons.optim.master_adamw import MasterAdamW, master_dtype_from_config
+
+logger = logging.getLogger(__name__)
+
+# Log level for the per-step non-finite-gradient guard in
+# ``BaseCircuitModule.configure_gradient_clipping``.  Default DEBUG keeps
+# it silent under the usual INFO/WARNING root logger. bf16-true with
+# ``gradient_clip_val=1.0`` can still trip the guard, and a raised level
+# emits one line per DDP rank. Override via
+# ``NEURONS_GRAD_GUARD_LOG=warning`` (or ``info`` / ``error``) when
+# investigating loss spikes.
+_GRAD_GUARD_LOG_FN = getattr(
+    logger,
+    os.environ.get("NEURONS_GRAD_GUARD_LOG", "debug").lower(),
+    logger.debug,
+)
+
 
 # Only the 3-D entry is exercised today (every concrete module sets
 # ``_SPATIAL_DIMS = 3``); the 2-D entry is a latent extension point.
@@ -76,6 +96,13 @@ def count_weighted_means(sums: torch.Tensor, counts: torch.Tensor) -> torch.Tens
 class BaseCircuitModule(pl.LightningModule):
     """Shared Lightning loop for neurons's segmentation modules.
 
+    Besides the loop it owns: HuggingFace token handling (kept out of
+    ``save_hyperparameters``), the ``freeze_dit_backbone`` warm-up thaw
+    (:meth:`on_train_epoch_start`), a fused NaN/Inf gradient guard
+    (:meth:`configure_gradient_clipping`, one device->host sync per step), the
+    DiT grad/update logging, and the AdamW split of ``model.dit.*`` at
+    ``dit_backbone_lr`` vs everything else at ``lr`` (:meth:`configure_optimizers`).
+
     Subclasses **must** define:
 
     * :attr:`_model_cls`  -- model wrapper class (called via
@@ -90,8 +117,7 @@ class BaseCircuitModule(pl.LightningModule):
       ``"automatic"``)
     * :meth:`_build_model`        -- construct the wrapper (default
       forwards every ``model_config`` entry as kwargs)
-    * :meth:`configure_optimizers` -- keeps the default AdamW + optional
-      cosine schedule if not overridden
+    * :meth:`configure_optimizers` -- AdamW with a ``model.dit.*`` vs rest param-group split
     """
 
     _SPATIAL_DIMS: int = 3
@@ -133,6 +159,24 @@ class BaseCircuitModule(pl.LightningModule):
         training_config: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> None:
+        model_config = dict(model_config or {})
+        # ``hf_token`` must never be persisted into the checkpoint. Pop it out
+        # BEFORE ``save_hyperparameters`` snapshots ``model_config``. Crucially,
+        # ``save_hyperparameters`` keeps a *reference* to this dict, so we must
+        # NOT re-insert the token into it afterwards (that leaked the token into
+        # ``self.hparams`` and hence every saved checkpoint). Build the model
+        # from a separate copy that carries the token instead.
+        hf_token = model_config.pop("hf_token", None)
+        # NOTE: this snapshots all four config dicts into the checkpoint's
+        # ``hyper_parameters``. ``training_config`` therefore also carries
+        # environment-specific keys (accelerator / devices / strategy /
+        # resume_from_checkpoint / compile); treat those as informational
+        # provenance, not a portable spec, when inspecting an old checkpoint.
+        self.save_hyperparameters()
+        build_config = dict(model_config)
+        if hf_token is not None:
+            build_config["hf_token"] = hf_token
+
         super().__init__()
 
         if kwargs:
@@ -144,7 +188,7 @@ class BaseCircuitModule(pl.LightningModule):
         self.optimizer_config = dict(optimizer_config or {})
         self.training_config = dict(training_config or {})
         loss_config = dict(loss_config or {})
-        model_config = dict(model_config or {})
+        model_config = build_config
 
         # Config-driven head layout: the affinity offset set (loss config)
         # determines the unified-head width so the model, loss, and Mutex
@@ -210,6 +254,8 @@ class BaseCircuitModule(pl.LightningModule):
         self.agglomerator = MutexWatershed(**mws_config)
 
         self._eval_accum: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0])
+
+        logger.info("Validation agglomerator: %s", repr(self.agglomerator))
 
     def _loss_offsets(self, loss_config: Dict[str, Any]):
         """Affinity offsets used to derive the unified-head width.
@@ -730,43 +776,332 @@ class BaseCircuitModule(pl.LightningModule):
             torch.cuda.empty_cache()
 
     # ------------------------------------------------------------------
-    # Optimizer (default: plain AdamW + optional cosine schedule)
+    # Scheduled DiT thaw (``model.freeze_dit_backbone: N`` warm-up)
     # ------------------------------------------------------------------
+
+    def on_train_epoch_start(self) -> None:
+        """Thaw the DiT backbone when the configured warm-up epoch arrives.
+
+        Wired to ``model.freeze_dit_backbone: N`` (non-negative int):
+        the DiT stays frozen for epochs ``0..N-1`` and is unfrozen at
+        the start of epoch ``N``.  ``configure_optimizers`` already
+        included the DiT params in the optimizer's backbone group up
+        front (see ``include_frozen_dit`` there), so the only work
+        here is flipping ``requires_grad`` -- AdamW lazily allocates
+        moment buffers on the first step that produces gradients, and
+        the existing LR scheduler state is preserved verbatim.
+        """
+        super().on_train_epoch_start()
+        thaw_epoch = getattr(self.model, "dit_thaw_epoch", None)
+        if thaw_epoch is None:
+            return
+        if self.current_epoch < thaw_epoch:
+            return
+        if not self.model._freeze_dit_backbone:
+            return
+        logger.info(
+            "Scheduled DiT thaw at epoch %d (freeze_dit_backbone: %d).",
+            self.current_epoch, thaw_epoch,
+        )
+        self.model.unfreeze_dit_backbone()
+
+    # ------------------------------------------------------------------
+    # Optimizer (backbone vs heads split + NaN/Inf gradient zeroing)
+    # ------------------------------------------------------------------
+
+    def configure_gradient_clipping(
+        self, optimizer, gradient_clip_val=None, gradient_clip_algorithm=None,
+    ) -> None:
+        """Zero every gradient when any is non-finite, then clip.
+
+        Hot-path version of the previous per-parameter scan (which
+        called ``p.grad.isnan().any()`` and ``.isinf().any()`` on every
+        parameter and forced one device->host sync per call -- O(P) in
+        the DiT, ~thousands of syncs per step).  This path
+        builds the gradient list once, computes a fused stack of
+        per-tensor L2 norms with ``torch._foreach_norm`` (single fused
+        kernel over all tensors), and bails out only when
+        ``torch.isfinite(norm_stack).all()`` is False -- one scalar
+        sync per step instead of O(P).
+
+        On a clean step the cost is one ``_foreach_norm`` call plus a
+        single ``isfinite`` reduction + bool cast (a few microseconds);
+        on a bad step we additionally zero every gradient with
+        ``_foreach_zero_``, which is itself a fused kernel.
+
+        Behaviour is otherwise identical to the previous path: on a
+        non-finite batch every gradient is zeroed before the clipper
+        runs, so the optimiser sees a no-op step rather than NaN
+        weights.
+
+        Non-finite-batch events are emitted at DEBUG level (silent by
+        default). bf16-true with ``gradient_clip_val=1.0`` can still trip
+        the guard, and the log line is emitted on every DDP rank. Raise the
+        ``neurons.modules.base`` logger to DEBUG
+        (or set ``NEURONS_GRAD_GUARD_LOG=warning`` -- see
+        :data:`_GRAD_GUARD_LOG_FN`) to surface them again.
+
+        The DiT group's pre-clip L2 is recorded here for
+        ``train/automatic/dit/grad_norm`` and the clip rate. That record
+        does not change the clip.
+        """
+        self._note_dit_grad(optimizer, gradient_clip_val)
+        grads = []
+        for group in optimizer.param_groups:
+            for p in group["params"]:
+                if p.grad is not None:
+                    grads.append(p.grad)
+        if grads:
+            norms = torch._foreach_norm(grads)
+            norm_stack = torch.stack(norms)
+            if not bool(torch.isfinite(norm_stack).all()):
+                torch._foreach_zero_(grads)
+                _GRAD_GUARD_LOG_FN(
+                    "Zeroed all %d gradients at step %d (one or more "
+                    "non-finite per-tensor norms).",
+                    len(grads), self.global_step,
+                )
+        if not gradient_clip_val:
+            return
+
+        # FSDP path: Lightning's ``FSDPPrecision`` rejects
+        # ``self.clip_gradients(..., algorithm='norm')`` -- sharded grads
+        # need a cross-rank norm reduction, which the FSDP root module's
+        # own ``clip_grad_norm_`` performs.  Route there under FSDP and use
+        # the standard ``self.clip_gradients`` everywhere else (DDP / single).
+        from pytorch_lightning.strategies import FSDPStrategy
+
+        if isinstance(self.trainer.strategy, FSDPStrategy):
+            fsdp_module = self.trainer.model  # FSDP-wrapped root
+            clip_fn = getattr(fsdp_module, "clip_grad_norm_", None)
+            if callable(clip_fn):
+                clip_fn(float(gradient_clip_val))
+                return
+
+        self.clip_gradients(
+            optimizer,
+            gradient_clip_val=gradient_clip_val,
+            gradient_clip_algorithm=gradient_clip_algorithm,
+        )
 
     def configure_optimizers(self) -> Any:
         lr = self.optimizer_config.get("lr", 1e-4)
         wd = self.optimizer_config.get("weight_decay", 1e-5)
+        # AdamW betas: default to PyTorch's (0.9, 0.999); a lower beta2
+        # (e.g. 0.99) adapts the
+        # second moment faster when fine-tuning a pretrained backbone.
         betas = tuple(self.optimizer_config.get("betas", (0.9, 0.999)))
+        # AdamW epsilon.  PyTorch default 1e-8; 1e-6 is often
+        # preferable under bf16 (avoids underflow in the
+        # squared-gradient denominator).  Default keeps the historical 1e-8 so
+        # configs that don't set it are byte-for-byte unchanged.
+        eps = float(self.optimizer_config.get("eps", 1e-8))
+        # Use explicit ``is None`` so a deliberate ``dit_backbone_lr: 0``
+        # (e.g. to keep the unfrozen DiT weights pinned via gradient-
+        # only updates from learned LR schedulers) is honoured rather
+        # than silently falling back to ``lr`` via ``or``-truthiness.
+        backbone_lr = self.optimizer_config.get("dit_backbone_lr")
+        if backbone_lr is None:
+            backbone_lr = lr
 
-        decay, no_decay = [], []
-        for name, param in self.named_parameters():
-            if not param.requires_grad:
-                continue
-            if param.dim() <= 1 or name.endswith(".bias"):
-                no_decay.append(param)
-            else:
-                decay.append(param)
-        param_groups = [
-            {"params": decay, "weight_decay": wd},
-            {"params": no_decay, "weight_decay": 0.0},
-        ]
-        from neurons.optim.master_adamw import (
-            MasterAdamW, master_dtype_from_config,
+        # ``include_frozen_dit`` keeps the DiT params in the optimizer
+        # even while they're still frozen, so the warm-up schedule
+        # (``freeze_dit_backbone: N`` -- frozen for epochs 0..N-1, thawed
+        # at epoch N) can simply flip ``requires_grad`` at epoch N
+        # without rebuilding the optimizer (and without resetting the
+        # LR scheduler).  AdamW skips params whose ``grad is None``,
+        # so frozen DiT params sitting in the optimizer are a no-op
+        # until they thaw.
+        include_frozen_dit = (
+            getattr(self.model, "dit_thaw_epoch", None) is not None
         )
 
+        backbone_decay, backbone_no_decay = [], []
+        head_decay, head_no_decay = [], []
+        for name, param in self.named_parameters():
+            is_backbone = name.startswith("model.dit.")
+            if not param.requires_grad and not (
+                include_frozen_dit and is_backbone
+            ):
+                continue
+            no_decay = param.dim() <= 1 or name.endswith(".bias")
+            if is_backbone:
+                (backbone_no_decay if no_decay else backbone_decay).append(param)
+            else:
+                (head_no_decay if no_decay else head_decay).append(param)
+
+        param_groups = [
+            {"params": backbone_decay, "lr": backbone_lr, "weight_decay": wd},
+            {"params": backbone_no_decay, "lr": backbone_lr, "weight_decay": 0.0},
+            {"params": head_decay, "lr": lr, "weight_decay": wd},
+            {"params": head_no_decay, "lr": lr, "weight_decay": 0.0},
+        ]
+        param_groups = [g for g in param_groups if g["params"]]
+        self._dit_param_ids = {id(p) for p in backbone_decay + backbone_no_decay}
+
+        clip_val = self.training_config.get("gradient_clip_val")
         master = master_dtype_from_config(self.optimizer_config)
+        # ``fused`` is an AdamW kernel flag. MasterAdamW keeps its own loop.
+        use_fused = (
+            master is None
+            and not clip_val
+            and torch.cuda.is_available()
+            and all(p.is_cuda for g in param_groups for p in g["params"])
+        )
         if master is not None:
-            eps = float(self.optimizer_config.get("eps", 1e-8))
             optimizer = MasterAdamW(
                 param_groups, lr=lr, betas=betas, eps=eps,
                 weight_decay=wd, master_dtype=master,
             )
         else:
             optimizer = torch.optim.AdamW(
-                param_groups, lr=lr, betas=betas, weight_decay=wd,
+                param_groups, lr=lr, betas=betas, eps=eps, weight_decay=wd,
+                fused=use_fused,
             )
+        optimizer._dit_ids = self._dit_param_ids
+        self._attach_update_tracker(optimizer)
 
         return self._maybe_wrap_scheduler(optimizer)
+
+    def _attach_update_tracker(self, optimizer) -> None:
+        """Measure the DiT update ratio inside ``optimizer.step``.
+
+        Lightning calls ``optimizer.step`` either directly or through
+        ``LightningModule.optimizer_step``. Wrapping the method covers both.
+        The numeric update is the original ``step``.
+        """
+        module = self
+        raw_step = optimizer.step
+
+        def step(self, closure=None, *args, **kwargs):
+            # ``self`` is the optimiser. A bound method keeps ``__func__``,
+            # which ``LRScheduler`` reads when it wraps ``optimizer.step``.
+            every = int(module.training_config.get("log_every_n_steps", 100) or 0)
+            track = False
+            try:
+                step_idx = int(module.global_step) + 1
+                track = every > 0 and step_idx % every == 0
+            except Exception:
+                track = False
+            if not module.training_config.get("gradient_clip_val"):
+                module._note_dit_grad(self, None)
+            before = None
+            params: list = []
+            if track and isinstance(self, MasterAdamW):
+                self._track_update = True
+            elif track:
+                dit_ids = getattr(module, "_dit_param_ids", ())
+                for group in self.param_groups:
+                    for p in group["params"]:
+                        if id(p) in dit_ids:
+                            params.append(p)
+                before = [p.detach().clone() for p in params]
+            try:
+                return raw_step(closure, *args, **kwargs)
+            finally:
+                if isinstance(self, MasterAdamW):
+                    self._track_update = False
+                    if track:
+                        module._dit_update_ratio = getattr(
+                            self, "_last_update_ratio", None,
+                        )
+                elif before:
+                    num = None
+                    den = None
+                    for prev, p in zip(before, params):
+                        diff = p.detach().float() - prev.float()
+                        d2 = diff.pow(2).sum()
+                        b2 = prev.float().pow(2).sum()
+                        num = d2 if num is None else num + d2
+                        den = b2 if den is None else den + b2
+                    if den is not None:
+                        module._dit_update_ratio = float(
+                            torch.sqrt(num / den.clamp_min(1e-30))
+                        )
+
+        optimizer.step = types.MethodType(step, optimizer)
+
+    def _note_dit_grad(self, optimizer, clip_val) -> None:
+        """Record the pre-clip DiT L2 and whether it exceeds the clip.
+
+        The comparison stays on device. The host sync happens once, when
+        the window is logged.
+        """
+        ids = getattr(self, "_dit_param_ids", None)
+        if not ids:
+            return
+        grads = []
+        for group in optimizer.param_groups:
+            for p in group["params"]:
+                if id(p) in ids and p.grad is not None:
+                    grads.append(p.grad)
+        if not grads:
+            return
+        norms = torch._foreach_norm(grads)
+        total = torch.linalg.vector_norm(torch.stack([n.float() for n in norms]))
+        self._dit_grad_norm = total.detach()
+        one = total.new_ones(())
+        seen = getattr(self, "_dit_clip_seen_t", None)
+        self._dit_clip_seen_t = one if seen is None else seen + one
+        if clip_val:
+            hit = (total > float(clip_val)).to(dtype=total.dtype)
+            prev = getattr(self, "_dit_clip_hits_t", None)
+            self._dit_clip_hits_t = hit if prev is None else prev + hit
+
+    def on_train_batch_end(self, outputs, batch, batch_idx: int) -> None:
+        """Log DiT grad norm, clip rate, and update ratio on the log cadence."""
+        every = int(self.training_config.get("log_every_n_steps", 100) or 0)
+        if every <= 0 or int(self.global_step) % every != 0:
+            return
+        self._log_dit_stats()
+
+    def _log_dit_stats(self) -> None:
+        """All-reduce the DiT window and log it on every rank.
+
+        ``grad_norm`` is the pre-clip L2 at this step. ``clip_rate`` is the
+        fraction of steps since the previous log whose pre-clip norm
+        exceeded ``gradient_clip_val``. ``update_ratio`` is ``||Δw|| / ||w||``
+        of the DiT group at this step (fp32 master when ``master_dtype`` is set).
+        """
+        gnorm = getattr(self, "_dit_grad_norm", None)
+        seen = getattr(self, "_dit_clip_seen_t", None)
+        if gnorm is None or seen is None:
+            return
+        hits = getattr(self, "_dit_clip_hits_t", None)
+        ratio = getattr(self, "_dit_update_ratio", None)
+        zero = gnorm.new_zeros(())
+        packed = torch.stack([
+            gnorm.detach().float().reshape(()),
+            hits.detach().float().reshape(()) if hits is not None else zero,
+            seen.detach().float().reshape(()),
+            gnorm.new_tensor(float(ratio) if ratio is not None else 0.0),
+            gnorm.new_tensor(1.0 if ratio is not None else 0.0),
+        ])
+        world = int(getattr(self.trainer, "world_size", 1) or 1)
+        if world > 1:
+            dist.all_reduce(packed, op=dist.ReduceOp.SUM)
+            packed[0] = packed[0] / float(world)
+        if float(packed[4]) > 0:
+            packed[3] = packed[3] / packed[4]
+        prefix = f"{self._scalar_prefix('train')}/dit"
+        self.log(
+            f"{prefix}/grad_norm", packed[0],
+            on_step=True, on_epoch=False, sync_dist=False, rank_zero_only=False,
+        )
+        if float(packed[2]) > 0:
+            self.log(
+                f"{prefix}/clip_rate", packed[1] / packed[2],
+                on_step=True, on_epoch=False, sync_dist=False, rank_zero_only=False,
+            )
+        if float(packed[4]) > 0:
+            self.log(
+                f"{prefix}/update_ratio", packed[3],
+                on_step=True, on_epoch=False, sync_dist=False, rank_zero_only=False,
+            )
+        self._dit_grad_norm = None
+        self._dit_clip_seen_t = None
+        self._dit_clip_hits_t = None
+        self._dit_update_ratio = None
 
     def _maybe_wrap_scheduler(self, optimizer: Any) -> Any:
         """Wrap the optimizer with a cosine-warmup schedule if configured.

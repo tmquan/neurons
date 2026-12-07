@@ -4,7 +4,7 @@ Joint reconstruction + segmentation Lightning module (the neurons recipe).
 ``Joint3DModule`` reuses the **whole** training/eval machinery
 (freeze schedule, optimiser param-group split, gradient guard,
 the epoch-end reduce/log loop) from
-:class:`~neurons.modules.backbone.BackboneModule`, and
+:class:`~neurons.modules.base.BaseCircuitModule`, and
 swaps in :class:`~neurons.losses.Joint3DReconSegLoss`.  Only three things
 differ from the plain affinity recipe, all task-routing:
 
@@ -38,10 +38,10 @@ from einops import rearrange
 
 from neurons.losses import SSL, Joint3DReconSegLoss
 from neurons.models.voxeldit2 import VoxelDiT2Wrapper3D
-from neurons.modules.backbone import BackboneModule
+from neurons.modules.base import BaseCircuitModule
 
 
-class Joint3DModule(BackboneModule):
+class Joint3DModule(BaseCircuitModule):
     """Backbone trained with the joint recon + seg loss (subclasses set ``_model_cls``)."""
 
     _loss_cls = Joint3DReconSegLoss
