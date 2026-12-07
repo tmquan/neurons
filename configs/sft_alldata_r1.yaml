@@ -1,0 +1,80 @@
+# =====================================================================
+# sft_alldata_r1.yaml  --  short, regularized continuation of sft-r0.
+#
+# sft-r0 (sft_alldata.yaml, 201 epochs) peaked at epoch 29 (val VOI 0.845,
+# ARI 0.824, val loss 4.157).  From epoch 59 on, val VOI stayed at 0.90-0.93
+# while the train affinity loss kept falling (0.35 -> 0.26) and the val
+# affinity / semantic losses rose 2-3x: the 1B model memorizes the 11
+# labelled volumes.  This run restarts from that epoch-29 checkpoint with
+#
+#   * a 40-epoch schedule (2 warm-up, cosine to eta_min) instead of 201,
+#   * lower learning rates, mainly for the DiT backbone, and real weight decay,
+#   * the labelled MICrONS volumes (7) up-weighted over the two single volumes
+#     (AC4, Kasthuri cylinder) that balance: dataset showed as often as all 7,
+#   * validation every 5 epochs, with checkpoints chosen by instance VOI.
+#
+# These are hypotheses taken from the sft-r0 curves, not measured gains:
+# compare val/automatic/ins/metric/voi against sft-r0 (0.845 at epoch 29,
+# 0.90-0.93 later).  Everything else comes from sft_alldata.yaml.
+#
+# Launch (weights-only warm start; same architecture, so no skipped keys):
+#
+#   python scripts/train.py --config-name sft_alldata_r1 experiment_name=sft-r1 \
+#     optimizer.master_dtype=fp32
+# =====================================================================
+defaults:
+  - sft_alldata
+  - _self_
+
+experiment_name: neurons-voxeldit2-h16-sft-alldata-r1
+
+# Best sft-r0 checkpoint (val loss and VOI).  Weights only; the optimizer and
+# the epoch counter start fresh.
+ckpt_path: /home/nvidia/outputs/neurons/2026-12-05_11-22-06_sft-r0/checkpoints/29-4.1565.ckpt
+ckpt_path_skip_prefixes: []
+ckpt_path_only_prefixes: null
+
+data:
+  # (balance: dataset) per-dataset multiplier on the sft batch share:
+  # MICRONS 0.4, CREMI3D 0.25, SNEMI3D 0.2, kasthuri_cylinder 0.15 (was
+  # 0.25 each).  The names are shared with the ssl branch, whose
+  # kasthuri_cc group keeps weight 1.
+  dataset_weights:
+    MICRONS: 1.6
+    CREMI3D: 1.0
+    SNEMI3D: 0.8
+    kasthuri_cylinder: 0.6
+
+optimizer:
+  lr: 1.0e-4                  # head and the other non-backbone groups (was 2e-4)
+  weight_decay: 0.02          # was 1e-4, i.e. almost none
+  dit_backbone_lr: 3.0e-5     # was 1e-4
+  scheduler:
+    type: cosine_warmup
+    T_max: 40
+    eta_min: 5.0e-6
+    warmup_epochs: 2
+    hold_epochs: 0
+
+training:
+  max_epochs: 40
+  check_val_every_n_epoch: 5
+
+callbacks:
+  # sft-r0 selected by total val loss, which is dominated by miscalibrated
+  # BCE and rose while instance quality stayed flat.  Lightning refreshes
+  # last.ckpt only when a top-k checkpoint is written, so the weights-only
+  # files every 5 epochs (2 GB each) are the rolling restart points.
+  checkpoint:
+    enabled: true
+    dirpath: null
+    filename: '{epoch:02d}-{val/automatic/ins/metric/voi:.4f}'
+    save_top_k: 3
+    monitor: val/automatic/ins/metric/voi
+    mode: min
+    save_last: true
+    verbose: true
+  weights_checkpoint:
+    enabled: true
+    every_n_epochs: 5
+    save_top_k: -1

@@ -1,14 +1,12 @@
-"""
-Training callbacks for connectomics segmentation.
+"""Training callbacks."""
 
-Includes:
-- ImageLogger: TensorBoard image/slice logger for epoch-end visualisation
-"""
-
-from neurons.callbacks.memory import CudaEmptyCacheCallback
-from neurons.callbacks.tensorboard import ImageLogger
+from neurons.callbacks.memory import CudaEmptyCacheCallback, CudaMemoryLoggerCallback
+from neurons.callbacks.tensorboard import Joint3DImageLogger
+from neurons.callbacks.weights_checkpoint import TrainableWeightsCheckpoint
 
 __all__ = [
     "CudaEmptyCacheCallback",
-    "ImageLogger",
+    "CudaMemoryLoggerCallback",
+    "Joint3DImageLogger",
+    "TrainableWeightsCheckpoint",
 ]

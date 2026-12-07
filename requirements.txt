@@ -1,82 +1,93 @@
-# Neurons - pinned dependencies
-# Generated from conda env 'neurons' (Python 3.12.12, CUDA 13.0)
-# Install: pip install -r requirements.txt
+# neurons -- CUDA 13.4 lockfile (Blackwell sm_103 and Rubin sm_107).
+#
+# Blackwell and Rubin use the same torch 2.15.0+cu134 release wheel.
+#
+# This is the *frozen* version of every package needed to reproduce the
+# CUDA-13.4 / Python-3.15 development environment: the core runtime, the
+# VoxelDiT2-3D backbone, the GPU (RAPIDS) extras, the optional visualizer, and
+# the dev/test tooling.  Install with ``pip install -r requirements.txt``.
 
 # Core deep learning
---extra-index-url https://download.pytorch.org/whl/cu130
-# torch==2.10.0+cu130
-# torchvision==0.25.0+cu130
-pytorch-lightning==2.6.1
-torchmetrics==1.0.3
-monai==1.5.2
+# PyTorch 2.15 CUDA 13.4 release wheels for Blackwell and Rubin.
+# torchvision 0.29.2 is the build published next to torch 2.15.0+cu134.
+# Leave TORCH_DISABLE_NATIVE_JIT unset.
+--extra-index-url https://download.pytorch.org/whl/cu134
+torch==2.15.0+cu134
+torchvision==0.29.2+cu134
+pytorch-lightning==2.6.6
+# torchmetrics is a hard transitive dependency of pytorch-lightning;
+# pinned here so the frozen lockfile reproduces the exact installed version.
+torchmetrics==1.9.0
+monai==1.6.2
 einops==0.8.2
 
-# GPU acceleration (RAPIDS / CUDA 13 wheels on NVIDIA's index).
-# Enables:
-#   - cuML HDBSCAN / MeanShift in neurons.inference.clusterer  (val + inference)
-#   - cuML PCA / TruncatedSVD / UMAP in neurons.utils.manifold  (TB viz)
-#   - cupy-backed EDT / Gaussian / connected components in neurons.transforms
-#   - pylibcugraph-backed sparse connected_components used by the
-#     spatial_cc clusterer via cupyx.scipy.sparse.csgraph (neither
-#     cuml nor cucim ships a sparse CC; pylibcugraph is the backend
-#     cupyx dispatches to).
-#   - DLPack zero-copy torch <-> cupy <-> cuml interop
-# For CUDA 12 builds replace cu13 -> cu12 and cuda13x -> cuda12x.
+# GPU acceleration (CUDA 13 wheels on NVIDIA's index).
+# cupy-cuda13x works across the whole CUDA 13.x series (via cuda-pathfinder),
+# so the same wheel is valid on the 13.4 runtime.
 #
-# NOTE: install with `pip`, not `uv pip`.  cupy-cuda13x==14.0.1 pins
-# cuda-pathfinder>=1.3.3,<2.dev0 which uv treats as a pre-release
-# request and refuses by default.  If you must use uv, pass
+# NOTE: install with `pip`, not `uv pip`.  cupy-cuda13x pins
+# cuda-pathfinder which uv treats as a pre-release request and refuses by
+# default.  If you must use uv, pass
 # `--prerelease=allow --index-strategy unsafe-best-match`.
+#
+# cupy-cuda13x 14.2.0 has no cp315 wheel, so on Python 3.15 the ``cupy``
+# sdist (same release) is built from source; it needs a readable CUDA
+# toolkit, e.g. ``CUDA_PATH=/usr/local/cuda-13.4.1 PATH=$CUDA_PATH/bin:$PATH``.
 --extra-index-url https://pypi.nvidia.com
-cupy-cuda13x==14.0.1
-cuml-cu13==26.4.0
-pylibcugraph-cu13==26.4.0
+cupy-cuda13x==14.2.0; python_version < "3.15"
+cupy==14.2.0; python_version >= "3.15"
 
 # Configuration
-hydra-core==1.3.2
-omegaconf==2.3.0
+hydra-core==1.3.8
+# hydra-core 1.3.8 requires omegaconf<2.4.
+omegaconf==2.3.1
 
 # Data formats
-h5py==3.15.1
-tifffile==2026.2.16
-pynrrd==1.1.3
-nibabel==5.3.3
-pillow==12.0.0
-cloud-volume>=10.4.0
+# h5py 3.16.0 has no cp315 wheel; on Python 3.15 it builds from source
+# against HDF5: ``conda install hdf5 pkgconfig`` then ``HDF5_DIR=$CONDA_PREFIX``.
+h5py==3.16.0
+tifffile==2026.11.16
+pynrrd==1.1.4
+nibabel==5.5.0
+pillow==13.0.0
+cloud-volume==12.16.2
 
 # Scientific computing
-numpy==2.3.5
-scipy==1.17.0
-scikit-learn==1.8.0
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.9.1
 scikit-image==0.26.0
 
 # Experiment tracking
-wandb==0.25.0
-tensorboard==2.20.0
+wandb==0.31.2
+tensorboard==2.21.0
 
 # Visualization
-matplotlib==3.10.8
-plotly>=5.24.0
+matplotlib==3.11.2
 
-# Cosmos-Predict2.5 backbone
-diffusers==0.37.0
-huggingface_hub>=1.6.0
-safetensors==0.7.0
-accelerate==1.13.0
+# Optional visualizer -- FastAPI + WebGL QA viewer, not on the
+# training/inference path.
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.4
+
+# VoxelDiT2-3D backbone (neurons.models.voxeldit2).  timm builds the frozen
+# DINOv3 grounding encoder (vit_small_patch16_dinov3_qkvb.lvd1689m) and
+# downloads its weights on first use; the 2-D ``nvidia/PixelDiT2-ImageNet``
+# checkpoint is fetched through huggingface_hub.
+timm==1.0.31
+
+huggingface_hub==2.4.0
+safetensors==0.8.0
 
 # HTTP / networking
-requests #==2.32.5
-charset-normalizer #==3.4.5
-chardet<6.0.0
+charset-normalizer==3.5.3
+chardet==7.7.0
 
 # Utilities
-rich==14.3.2
-tqdm==4.66.5
+rich==15.0.0
+tqdm==4.70.1
 
 # Dev / testing
-pytest==9.0.2
-pytest-cov==7.0.0
-
-# Notebooks
-ipykernel>=6.29.0
-nbformat==5.10.4
+pytest==9.2.0
+pytest-cov==7.1.0

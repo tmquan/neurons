@@ -120,31 +120,6 @@ def _find_boundaries_xy(
     return boundary
 
 
-def boundary_mask_batch(
-    labels: torch.Tensor,
-    mode: str = "inner",
-    connectivity: int = 1,
-) -> torch.Tensor:
-    """Batch boundary mask using thinnest connectivity (6-connected in 3D).
-
-    Args:
-        labels: Instance labels [B, *spatial].
-        mode: Boundary mode (``'inner'``, ``'outer'``, ``'thick'``).
-        connectivity: 1 = face-adjacent only (thinnest).
-
-    Returns:
-        Boolean mask [B, *spatial], True at boundary voxels.
-    """
-    parts = []
-    for b in range(labels.shape[0]):
-        bnd = find_boundaries(labels[b], mode=mode, connectivity=connectivity)
-        if isinstance(bnd, np.ndarray):
-            parts.append(torch.from_numpy(bnd).to(labels.device))
-        else:
-            parts.append(bnd)
-    return torch.stack(parts)
-
-
 class FindBoundariesd(MapTransform, Randomizable):
     """Zero out boundary voxels in instance labels (label × (1 − boundary)).
 
@@ -157,9 +132,22 @@ class FindBoundariesd(MapTransform, Randomizable):
     physically thick boundaries along the low-resolution axis.
 
     For single-channel (binary) semantic segmentation, boundary voxels
-    become 0 (background) in both ``label`` and the derived semantic
+    become 0 (background) in the keyed label and the derived semantic
     target ``(label > 0)``.  This teaches the semantic head to predict
     thin gaps between touching instances, aiding instance separation.
+
+    **No-full-erase guard** — erosion only opens gaps *between* instances;
+    any instance that the boundary pass would remove **entirely** (e.g. a
+    thin-along-z sheet under full-3D detection on isotropic volumes such as
+    FIB-25 8 nm) is restored, so it never silently becomes false background
+    in the semantic target.
+
+    The keyed array is the only thing modified, so the caller controls
+    scope: applying this to ``label`` erodes everything derived from it
+    (sem + affinity targets), while applying it to a dedicated
+    ``sem_label`` copy (the datamodule's ``boundary_target: semantic``
+    mode) erodes the foreground target only and leaves the instance
+    ``label`` -- hence the affinity targets -- untouched.
 
     Expects input labels in ``[C, *spatial]`` format (post
     ``EnsureChannelFirstd``).  Each channel is processed independently.
@@ -230,7 +218,16 @@ class FindBoundariesd(MapTransform, Randomizable):
         return d
 
     def _process_volume(self, vol: np.ndarray) -> np.ndarray:
-        """Detect boundaries and zero them for a single spatial volume."""
+        """Detect boundaries and zero them for a single spatial volume.
+
+        Guards against *fully erasing* an instance: the goal of the erosion is
+        to open thin gaps **between** touching instances, not to delete them.
+        A structure that is thin along an eroded axis (e.g. a ~1-2 voxel-thick
+        neurite sheet under full-3D detection on isotropic volumes) would have
+        *every* voxel flagged as boundary and disappear from the target.  Any
+        component that the boundary pass would remove entirely is restored, so
+        it stays in the semantic target instead of becoming false background.
+        """
         if self._xy_only and vol.ndim == 3:
             boundaries = _find_boundaries_xy(
                 vol, mode=self.mode, connectivity=self.connectivity,
@@ -241,5 +238,16 @@ class FindBoundariesd(MapTransform, Randomizable):
             )
             boundaries = bnd if isinstance(bnd, np.ndarray) else np.asarray(bnd)
 
-        vol[boundaries] = 0
-        return vol
+        eroded = vol.copy()
+        eroded[boundaries] = 0
+
+        # Restore any instance that erosion removed completely.
+        present = np.unique(vol)
+        present = present[present != 0]
+        if present.size:
+            lost = present[~np.isin(present, np.unique(eroded))]
+            if lost.size:
+                keep = np.isin(vol, lost)
+                eroded[keep] = vol[keep]
+
+        return eroded

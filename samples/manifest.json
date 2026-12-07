@@ -1,0 +1,1126 @@
+{
+ "layout_version": 1,
+ "axis_order": "zyx",
+ "id_note": "original ids are written as strings because uint64 ids exceed the exact range of JSON numbers",
+ "layout": {
+  "raw": "uint8 (z, y, x), gzip 4, chunked: EM intensity, source values untouched",
+  "instance": "smallest unsigned integer type (z, y, x), gzip 4, chunked: compact ids 0..K, 0 = background, 1 = largest instance (absent for image-only samples)",
+  "instance_original_ids": "uint64 (K+1,): original id of compact id i, entry 0 is 0",
+  "instance_voxel_counts": "uint32 (K+1,): voxels of compact id i inside the crop, entry 0 counts background",
+  "instance_bbox_zyx": "int32 (K+1, 6): z0, y0, x0, z1, y1, x1 in crop voxels, upper bounds exclusive; row 0 (background) is all zeros",
+  "root attributes": "layout_version, sample, dataset_name, voxel_size_zyx_nm, axis_order, physical_extent_zyx_nm, source_path, source_dataset, source_label_path, source_label_dataset, source_offset_zyx, source_shape_zyx, source_full_shape_zyx, intensity_norm_min, intensity_norm_max, intensity_norm_source, intensity_p01, intensity_p99, label_convention, instance_id_order, n_instances, skeleton_subject_ids, species, tissue, imaging_modality, citation, licence, notes"
+ },
+ "total_bytes": 70493000,
+ "samples": [
+  {
+   "name": "snemi3d",
+   "file": "snemi3d.h5",
+   "role": "core",
+   "dataset_name": "SNEMI3D, stack AC3 (the challenge test stack; image identical to test_inputs.h5)",
+   "species": "mouse (Mus musculus)",
+   "tissue": "somatosensory cortex (S1)",
+   "imaging_modality": "ssSEM (ATUM tape collection + SEM)",
+   "citation": "Kasthuri, N. et al. (2015), Saturated Reconstruction of a Volume of Neocortex, Cell 162(3):648-661.",
+   "licence": "not stated in the local docs (source-project doc/DATASETS.md, scripts/download_*.py)",
+   "notes": "AC3_labels.h5 is not produced by any source-project script and its provenance is undocumented locally; it is aligned with the image (membranes are darker under label 0). Section brightness flickers strongly (per-section mean 110..207): normalise per section before volume rendering.",
+   "voxel_size_zyx_nm": [
+    30.0,
+    6.0,
+    6.0
+   ],
+   "axis_order": "zyx",
+   "shape_zyx": [
+    100,
+    512,
+    512
+   ],
+   "physical_extent_zyx_nm": [
+    3000.0,
+    3072.0,
+    3072.0
+   ],
+   "anisotropy_z_over_x": 5.0,
+   "n_voxels": 26214400,
+   "source": {
+    "raw_path": "/home/nvidia/data/SNEMI3D/AC3_inputs.h5",
+    "raw_dataset": "main",
+    "label_path": "/home/nvidia/data/SNEMI3D/AC3_labels.h5",
+    "label_dataset": "main",
+    "offset_zyx": [
+     0,
+     320,
+     416
+    ],
+    "shape_zyx": [
+     100,
+     512,
+     512
+    ],
+    "full_shape_zyx": [
+     100,
+     1024,
+     1024
+    ],
+    "raw_dtype": "uint8",
+    "source_file_attrs": {}
+   },
+   "intensity": {
+    "norm_sidecar": "AC3_inputs.h5.norm.json",
+    "norm_min": 0.0,
+    "norm_max": 255.0,
+    "min": 0,
+    "max": 255,
+    "p01": 27.0,
+    "p50": 151.0,
+    "p99": 244.0,
+    "mean": 147.73172943115233,
+    "std": 47.95708561566353,
+    "outside_norm_fraction": 0.0,
+    "zero_fraction": 0.0006479644775390626,
+    "zero_block_fraction": 0.0,
+    "section_mean_min": 110.41993713378906,
+    "section_mean_max": 207.20260620117188,
+    "section_mean_std": 22.47522977851191,
+    "flagged_sections": []
+   },
+   "label_convention": "gapped",
+   "labels": {
+    "source_dtype": "uint16",
+    "dtype": "uint8",
+    "n_instances": 138,
+    "zero_fraction": 0.09653053283691407,
+    "id_order": "compact id 1 is the largest instance (descending voxel count, ties by ascending original id)",
+    "original_id_min": "3",
+    "original_id_max": "539",
+    "n_ge_10_voxels": 137,
+    "n_ge_100_voxels": 137,
+    "n_ge_1000_voxels": 135,
+    "n_ge_10000_voxels": 123,
+    "n_ge_100000_voxels": 55,
+    "voxel_share_of_100_largest": 0.8853290176391602,
+    "n_large_traversing": 17,
+    "traversers_ge_0p3pct_zyx": [
+     19,
+     9,
+     14
+    ],
+    "label_persistence_z_median": 0.85528564453125,
+    "label_persistence_z_min": 0.7721900939941406,
+    "largest_5": [
+     {
+      "id": 1,
+      "original_id": "3",
+      "voxels": 1958540,
+      "fraction_of_crop": 0.07471237182617188,
+      "volume_um3": 2.1152232,
+      "bbox_zyx": [
+       14,
+       0,
+       0,
+       100,
+       450,
+       512
+      ],
+      "bbox_extent_nm": [
+       2580.0,
+       2700.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 8,
+      "connected_components": 3,
+      "largest_component_share": 0.9166348402381366,
+      "cable_length_um": 31.23533984375,
+      "branch_points": 18,
+      "end_points": 24,
+      "mean_radius_nm": 229.81971740722656,
+      "principal_axis_angle_to_z_deg": 60.630369549395624,
+      "elongation": 1.3490224334584737
+     },
+     {
+      "id": 2,
+      "original_id": "14",
+      "voxels": 1545120,
+      "fraction_of_crop": 0.058941650390625,
+      "volume_um3": 1.6687296,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       100,
+       512,
+       512
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       3072.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 9,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 21.51598828125,
+      "branch_points": 10,
+      "end_points": 12,
+      "mean_radius_nm": 155.9388427734375,
+      "principal_axis_angle_to_z_deg": 62.951120857375415,
+      "elongation": 3.4532998058623576
+     },
+     {
+      "id": 3,
+      "original_id": "16",
+      "voxels": 1102027,
+      "fraction_of_crop": 0.04203899383544922,
+      "volume_um3": 1.19018916,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       100,
+       315,
+       431
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1890.0,
+       2586.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 3,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 16.620181640625,
+      "branch_points": 6,
+      "end_points": 8,
+      "mean_radius_nm": 124.09416198730469,
+      "principal_axis_angle_to_z_deg": 2.8872281180271013,
+      "elongation": 1.9695251003886973
+     },
+     {
+      "id": 4,
+      "original_id": "121",
+      "voxels": 933882,
+      "fraction_of_crop": 0.03562477111816406,
+      "volume_um3": 1.00859256,
+      "bbox_zyx": [
+       0,
+       183,
+       0,
+       63,
+       512,
+       185
+      ],
+      "bbox_extent_nm": [
+       1890.0,
+       1974.0,
+       1110.0
+      ],
+      "touches_opposite_faces": false,
+      "surface_exits": 1,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 4.93115087890625,
+      "branch_points": 1,
+      "end_points": 3,
+      "mean_radius_nm": 395.66119384765625,
+      "principal_axis_angle_to_z_deg": 59.579160400326835,
+      "elongation": 1.7666375199324686
+     },
+     {
+      "id": 5,
+      "original_id": "136",
+      "voxels": 915906,
+      "fraction_of_crop": 0.03493904113769531,
+      "volume_um3": 0.98917848,
+      "bbox_zyx": [
+       0,
+       42,
+       277,
+       61,
+       326,
+       512
+      ],
+      "bbox_extent_nm": [
+       1830.0,
+       1704.0,
+       1410.0
+      ],
+      "touches_opposite_faces": false,
+      "surface_exits": 3,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 12.78137109375,
+      "branch_points": 15,
+      "end_points": 17,
+      "mean_radius_nm": 175.6132049560547,
+      "principal_axis_angle_to_z_deg": 49.206291765360035,
+      "elongation": 1.0246637434948194
+     }
+    ],
+    "skeleton_subjects": [
+     {
+      "role": "runs across the sections (along z)",
+      "id": 10,
+      "original_id": "20",
+      "voxels": 818858,
+      "fraction_of_crop": 0.031236953735351562,
+      "volume_um3": 0.88436664,
+      "bbox_zyx": [
+       0,
+       217,
+       1,
+       100,
+       512,
+       384
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1770.0,
+       2298.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 5,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 15.5980009765625,
+      "branch_points": 8,
+      "end_points": 10,
+      "mean_radius_nm": 113.67866516113281,
+      "principal_axis_angle_to_z_deg": 16.361955602128905,
+      "elongation": 2.30964862735627
+     },
+     {
+      "role": "runs inside the section plane (xy)",
+      "id": 2,
+      "original_id": "14",
+      "voxels": 1545120,
+      "fraction_of_crop": 0.058941650390625,
+      "volume_um3": 1.6687296,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       100,
+       512,
+       512
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       3072.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 9,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 21.51598828125,
+      "branch_points": 10,
+      "end_points": 12,
+      "mean_radius_nm": 155.9388427734375,
+      "principal_axis_angle_to_z_deg": 62.951120857375415,
+      "elongation": 3.4532998058623576
+     },
+     {
+      "role": "most cable and branching of the rest",
+      "id": 5,
+      "original_id": "136",
+      "voxels": 915906,
+      "fraction_of_crop": 0.03493904113769531,
+      "volume_um3": 0.98917848,
+      "bbox_zyx": [
+       0,
+       42,
+       277,
+       61,
+       326,
+       512
+      ],
+      "bbox_extent_nm": [
+       1830.0,
+       1704.0,
+       1410.0
+      ],
+      "touches_opposite_faces": false,
+      "surface_exits": 3,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 12.78137109375,
+      "branch_points": 15,
+      "end_points": 17,
+      "mean_radius_nm": 175.6132049560547,
+      "principal_axis_angle_to_z_deg": 49.206291765360035,
+      "elongation": 1.0246637434948194
+     }
+    ]
+   },
+   "stored_bytes": {
+    "instance": 1385522,
+    "instance_bbox_zyx": 3336,
+    "instance_original_ids": 1112,
+    "instance_voxel_counts": 556,
+    "raw": 23857635
+   },
+   "chunks": {
+    "instance": [
+     16,
+     128,
+     128
+    ],
+    "instance_bbox_zyx": null,
+    "instance_original_ids": null,
+    "instance_voxel_counts": null,
+    "raw": [
+     16,
+     128,
+     128
+    ]
+   },
+   "bytes": 25276617,
+   "sha256": "e6ac71c6418055b1d599946e1dc10b5ff5602149c445d7777bb0b7dea901351f"
+  },
+  {
+   "name": "cremi_a",
+   "file": "cremi_a.h5",
+   "role": "core",
+   "dataset_name": "CREMI challenge (MICCAI 2016), sample A",
+   "species": "fruit fly (Drosophila melanogaster), adult",
+   "tissue": "brain",
+   "imaging_modality": "ssTEM",
+   "citation": "Funke, Saalfeld, Bock, Turaga, Perlman - CREMI Challenge, https://cremi.org/ ; FAFB: Zheng et al. 2018, Cell.",
+   "licence": "not stated in the local docs (source-project doc/DATASETS.md, scripts/download_*.py)",
+   "notes": "Ids tile space (no zeros). Thousands of ids are specks of a few voxels: ids are size-ordered, so keep ids <= N for the large neurites. Almost every neurite runs across the sections (along z).",
+   "voxel_size_zyx_nm": [
+    40.0,
+    4.0,
+    4.0
+   ],
+   "axis_order": "zyx",
+   "shape_zyx": [
+    75,
+    768,
+    768
+   ],
+   "physical_extent_zyx_nm": [
+    3000.0,
+    3072.0,
+    3072.0
+   ],
+   "anisotropy_z_over_x": 10.0,
+   "n_voxels": 44236800,
+   "source": {
+    "raw_path": "/home/nvidia/data/CREMI3D/cremi3d_sample_A_volume.h5",
+    "raw_dataset": "main",
+    "label_path": "/home/nvidia/data/CREMI3D/cremi3d_sample_A_segmentation.h5",
+    "label_dataset": "main",
+    "offset_zyx": [
+     45,
+     120,
+     120
+    ],
+    "shape_zyx": [
+     75,
+     768,
+     768
+    ],
+    "full_shape_zyx": [
+     125,
+     1250,
+     1250
+    ],
+    "raw_dtype": "uint8",
+    "source_file_attrs": {
+     "resolution_zyx_nm": [
+      40.0,
+      4.0,
+      4.0
+     ],
+     "source": "CREMI Challenge (https://cremi.org)"
+    }
+   },
+   "intensity": {
+    "norm_sidecar": "cremi3d_sample_A_volume.h5.norm.json",
+    "norm_min": 20.0,
+    "norm_max": 199.0,
+    "min": 3,
+    "max": 245,
+    "p01": 63.0,
+    "p50": 131.0,
+    "p99": 169.0,
+    "mean": 125.27460478606048,
+    "std": 29.127907932428485,
+    "outside_norm_fraction": 0.00012220594618055555,
+    "zero_fraction": 0.0,
+    "zero_block_fraction": 0.0,
+    "section_mean_min": 122.37565782335069,
+    "section_mean_max": 126.8507792154948,
+    "section_mean_std": 1.1430940754447418,
+    "flagged_sections": []
+   },
+   "label_convention": "filled",
+   "labels": {
+    "source_dtype": "int64",
+    "dtype": "uint16",
+    "n_instances": 9017,
+    "zero_fraction": 0.0,
+    "id_order": "compact id 1 is the largest instance (descending voxel count, ties by ascending original id)",
+    "original_id_min": "886",
+    "original_id_max": "191956",
+    "n_ge_10_voxels": 3373,
+    "n_ge_100_voxels": 940,
+    "n_ge_1000_voxels": 147,
+    "n_ge_10000_voxels": 127,
+    "n_ge_100000_voxels": 100,
+    "voxel_share_of_100_largest": 0.964799329969618,
+    "n_large_traversing": 38,
+    "traversers_ge_0p3pct_zyx": [
+     76,
+     2,
+     1
+    ],
+    "label_persistence_z_median": 0.8989876641167535,
+    "label_persistence_z_min": 0.8184543185763888,
+    "largest_5": [
+     {
+      "id": 1,
+      "original_id": "20474",
+      "voxels": 1601629,
+      "fraction_of_crop": 0.03620580602575232,
+      "volume_um3": 1.02504256,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       75,
+       768,
+       768
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       3072.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 52,
+      "connected_components": 60,
+      "largest_component_share": 0.9918788933017572,
+      "cable_length_um": 129.3890625,
+      "branch_points": 98,
+      "end_points": 112,
+      "mean_radius_nm": 30.515642166137695,
+      "principal_axis_angle_to_z_deg": 29.238550924977677,
+      "elongation": 1.252967326654563
+     },
+     {
+      "id": 2,
+      "original_id": "11715",
+      "voxels": 1054542,
+      "fraction_of_crop": 0.02383856879340278,
+      "volume_um3": 0.67490688,
+      "bbox_zyx": [
+       0,
+       79,
+       591,
+       75,
+       505,
+       768
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1704.0,
+       708.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 7,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 15.938775390625,
+      "branch_points": 12,
+      "end_points": 14,
+      "mean_radius_nm": 128.57679748535156,
+      "principal_axis_angle_to_z_deg": 2.0661046992398093,
+      "elongation": 2.1155225998555096
+     },
+     {
+      "id": 3,
+      "original_id": "4179",
+      "voxels": 889951,
+      "fraction_of_crop": 0.020117888274016203,
+      "volume_um3": 0.56956864,
+      "bbox_zyx": [
+       0,
+       153,
+       448,
+       75,
+       431,
+       695
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1112.0,
+       988.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 2,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 6.4825546875,
+      "branch_points": 3,
+      "end_points": 7,
+      "mean_radius_nm": 129.07887268066406,
+      "principal_axis_angle_to_z_deg": 12.311579792801005,
+      "elongation": 5.292637973744477
+     },
+     {
+      "id": 4,
+      "original_id": "36340",
+      "voxels": 820042,
+      "fraction_of_crop": 0.01853755244502315,
+      "volume_um3": 0.52482688,
+      "bbox_zyx": [
+       0,
+       470,
+       548,
+       75,
+       753,
+       768
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1132.0,
+       880.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 3,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 10.30335546875,
+      "branch_points": 7,
+      "end_points": 9,
+      "mean_radius_nm": 121.58834838867188,
+      "principal_axis_angle_to_z_deg": 12.130082001074037,
+      "elongation": 5.07166665975788
+     },
+     {
+      "id": 5,
+      "original_id": "30445",
+      "voxels": 736623,
+      "fraction_of_crop": 0.016651814778645833,
+      "volume_um3": 0.47143872,
+      "bbox_zyx": [
+       0,
+       0,
+       547,
+       33,
+       471,
+       768
+      ],
+      "bbox_extent_nm": [
+       1320.0,
+       1884.0,
+       884.0
+      ],
+      "touches_opposite_faces": false,
+      "surface_exits": 2,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 5.43841796875,
+      "branch_points": 2,
+      "end_points": 4,
+      "mean_radius_nm": 171.88482666015625,
+      "principal_axis_angle_to_z_deg": 70.43182023786194,
+      "elongation": 1.9006114278206698
+     }
+    ],
+    "skeleton_subjects": [
+     {
+      "role": "runs across the sections (along z)",
+      "id": 30,
+      "original_id": "5918",
+      "voxels": 503424,
+      "fraction_of_crop": 0.011380208333333334,
+      "volume_um3": 0.32219136,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       75,
+       339,
+       187
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1356.0,
+       748.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 4,
+      "connected_components": 2,
+      "largest_component_share": 0.9999960272056954,
+      "cable_length_um": 18.2519140625,
+      "branch_points": 12,
+      "end_points": 14,
+      "mean_radius_nm": 58.623783111572266,
+      "principal_axis_angle_to_z_deg": 4.744942023413834,
+      "elongation": 3.183534891751239
+     },
+     {
+      "role": "runs inside the section plane (xy)",
+      "id": 5,
+      "original_id": "30445",
+      "voxels": 736623,
+      "fraction_of_crop": 0.016651814778645833,
+      "volume_um3": 0.47143872,
+      "bbox_zyx": [
+       0,
+       0,
+       547,
+       33,
+       471,
+       768
+      ],
+      "bbox_extent_nm": [
+       1320.0,
+       1884.0,
+       884.0
+      ],
+      "touches_opposite_faces": false,
+      "surface_exits": 2,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 5.43841796875,
+      "branch_points": 2,
+      "end_points": 4,
+      "mean_radius_nm": 171.88482666015625,
+      "principal_axis_angle_to_z_deg": 70.43182023786194,
+      "elongation": 1.9006114278206698
+     },
+     {
+      "role": "most cable and branching of the rest",
+      "id": 2,
+      "original_id": "11715",
+      "voxels": 1054542,
+      "fraction_of_crop": 0.02383856879340278,
+      "volume_um3": 0.67490688,
+      "bbox_zyx": [
+       0,
+       79,
+       591,
+       75,
+       505,
+       768
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       1704.0,
+       708.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 7,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 15.938775390625,
+      "branch_points": 12,
+      "end_points": 14,
+      "mean_radius_nm": 128.57679748535156,
+      "principal_axis_angle_to_z_deg": 2.0661046992398093,
+      "elongation": 2.1155225998555096
+     }
+    ]
+   },
+   "stored_bytes": {
+    "instance": 2345952,
+    "instance_bbox_zyx": 216432,
+    "instance_original_ids": 72144,
+    "instance_voxel_counts": 36072,
+    "raw": 34669080
+   },
+   "chunks": {
+    "instance": [
+     16,
+     128,
+     128
+    ],
+    "instance_bbox_zyx": null,
+    "instance_original_ids": null,
+    "instance_voxel_counts": null,
+    "raw": [
+     16,
+     128,
+     128
+    ]
+   },
+   "bytes": 37380680,
+   "sha256": "1bc76b38dcc669dc4f118d76db080883ba696c52f86c7ee68bb5a39ba7ec3f51"
+  },
+  {
+   "name": "microns",
+   "file": "microns.h5",
+   "role": "core",
+   "dataset_name": "MICrONS minnie65, EM mip 0, segmentation v1300",
+   "species": "mouse (Mus musculus)",
+   "tissue": "visual cortex (V1)",
+   "imaging_modality": "ssTEM",
+   "citation": "MICrONS Consortium (2025), Functional connectomics spanning multiple areas of mouse visual cortex, Nature (preprint bioRxiv 2021.07.28.454025).",
+   "licence": "not stated in the local docs (source-project doc/DATASETS.md, scripts/download_*.py)",
+   "notes": "Original ids are 18-digit uint64 root ids: keep them as integers or strings, never as float or JSON numbers. Low native contrast: display with the intensity_norm window. The source files carry no HDF5 attributes; the voxel size comes from the docs.",
+   "voxel_size_zyx_nm": [
+    40.0,
+    8.0,
+    8.0
+   ],
+   "axis_order": "zyx",
+   "shape_zyx": [
+    75,
+    384,
+    384
+   ],
+   "physical_extent_zyx_nm": [
+    3000.0,
+    3072.0,
+    3072.0
+   ],
+   "anisotropy_z_over_x": 5.0,
+   "n_voxels": 11059200,
+   "source": {
+    "raw_path": "/home/nvidia/data/MICRONS/minnie65_mip0_4096x4096x800_x80000_y70000_z16500_volume.h5",
+    "raw_dataset": "main",
+    "label_path": "/home/nvidia/data/MICRONS/minnie65_mip0_4096x4096x800_x80000_y70000_z16500_v1300_segmentation.h5",
+    "label_dataset": "main",
+    "offset_zyx": [
+     650,
+     300,
+     1000
+    ],
+    "shape_zyx": [
+     75,
+     384,
+     384
+    ],
+    "full_shape_zyx": [
+     800,
+     4096,
+     4096
+    ],
+    "raw_dtype": "uint8",
+    "source_file_attrs": {}
+   },
+   "intensity": {
+    "norm_sidecar": "minnie65_mip0_4096x4096x800_x80000_y70000_z16500_volume.h5.norm.json",
+    "norm_min": 56.0,
+    "norm_max": 180.0,
+    "min": 71,
+    "max": 180,
+    "p01": 108.0,
+    "p50": 127.0,
+    "p99": 150.0,
+    "mean": 127.30567364728009,
+    "std": 9.40075429693773,
+    "outside_norm_fraction": 0.0,
+    "zero_fraction": 0.0,
+    "zero_block_fraction": 0.0,
+    "section_mean_min": 123.50766330295139,
+    "section_mean_max": 132.88377549913196,
+    "section_mean_std": 1.827081808419418,
+    "flagged_sections": []
+   },
+   "label_convention": "filled",
+   "labels": {
+    "source_dtype": "uint64",
+    "dtype": "uint16",
+    "n_instances": 278,
+    "zero_fraction": 0.0009009693287037037,
+    "id_order": "compact id 1 is the largest instance (descending voxel count, ties by ascending original id)",
+    "original_id_min": "864691131944692785",
+    "original_id_max": "864691137197351745",
+    "n_ge_10_voxels": 270,
+    "n_ge_100_voxels": 265,
+    "n_ge_1000_voxels": 192,
+    "n_ge_10000_voxels": 124,
+    "n_ge_100000_voxels": 29,
+    "voxel_share_of_100_largest": 0.9406815140335648,
+    "n_large_traversing": 19,
+    "traversers_ge_0p3pct_zyx": [
+     12,
+     12,
+     12
+    ],
+    "label_persistence_z_median": 0.8409695095486112,
+    "label_persistence_z_min": 0.7473890516493056,
+    "largest_5": [
+     {
+      "id": 1,
+      "original_id": "864691135856291374",
+      "voxels": 824827,
+      "fraction_of_crop": 0.07458288122106481,
+      "volume_um3": 2.11155712,
+      "bbox_zyx": [
+       1,
+       0,
+       0,
+       75,
+       341,
+       384
+      ],
+      "bbox_extent_nm": [
+       2960.0,
+       2728.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 9,
+      "connected_components": 2,
+      "largest_component_share": 0.5050792469208695,
+      "cable_length_um": 20.13241015625,
+      "branch_points": 9,
+      "end_points": 13,
+      "mean_radius_nm": 172.9671630859375,
+      "principal_axis_angle_to_z_deg": 58.39008226935784,
+      "elongation": 1.2850002294980187
+     },
+     {
+      "id": 2,
+      "original_id": "864691136091697076",
+      "voxels": 649283,
+      "fraction_of_crop": 0.05870976200810185,
+      "volume_um3": 1.66216448,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       75,
+       384,
+       384
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       3072.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 8,
+      "connected_components": 3,
+      "largest_component_share": 0.9643961107868217,
+      "cable_length_um": 22.75556640625,
+      "branch_points": 10,
+      "end_points": 14,
+      "mean_radius_nm": 138.083740234375,
+      "principal_axis_angle_to_z_deg": 80.96574754266831,
+      "elongation": 2.4154381783471046
+     },
+     {
+      "id": 3,
+      "original_id": "864691135773372923",
+      "voxels": 433340,
+      "fraction_of_crop": 0.03918366608796296,
+      "volume_um3": 1.1093504,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       75,
+       384,
+       384
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       3072.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 21,
+      "connected_components": 8,
+      "largest_component_share": 0.3784280241842433,
+      "cable_length_um": 47.53106640625,
+      "branch_points": 35,
+      "end_points": 48,
+      "mean_radius_nm": 67.02227783203125,
+      "principal_axis_angle_to_z_deg": 47.29828754705224,
+      "elongation": 1.4322030305449456
+     },
+     {
+      "id": 4,
+      "original_id": "864691135502744642",
+      "voxels": 368204,
+      "fraction_of_crop": 0.03329390914351852,
+      "volume_um3": 0.94260224,
+      "bbox_zyx": [
+       0,
+       92,
+       18,
+       75,
+       384,
+       384
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       2336.0,
+       2928.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 5,
+      "connected_components": 2,
+      "largest_component_share": 0.9995464470782501,
+      "cable_length_um": 12.981783203125,
+      "branch_points": 7,
+      "end_points": 9,
+      "mean_radius_nm": 125.84574127197266,
+      "principal_axis_angle_to_z_deg": 18.540386681018436,
+      "elongation": 1.3191727240987021
+     },
+     {
+      "id": 5,
+      "original_id": "864691135066010948",
+      "voxels": 359212,
+      "fraction_of_crop": 0.03248083043981481,
+      "volume_um3": 0.91958272,
+      "bbox_zyx": [
+       0,
+       0,
+       0,
+       75,
+       384,
+       384
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       3072.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 8,
+      "connected_components": 3,
+      "largest_component_share": 0.8596316381412648,
+      "cable_length_um": 18.885048828125,
+      "branch_points": 7,
+      "end_points": 11,
+      "mean_radius_nm": 104.30609130859375,
+      "principal_axis_angle_to_z_deg": 62.86548777805292,
+      "elongation": 2.1445596389084014
+     }
+    ],
+    "skeleton_subjects": [
+     {
+      "role": "runs across the sections (along z)",
+      "id": 31,
+      "original_id": "864691133729851062",
+      "voxels": 95945,
+      "fraction_of_crop": 0.008675582320601852,
+      "volume_um3": 0.2456192,
+      "bbox_zyx": [
+       39,
+       236,
+       0,
+       75,
+       384,
+       203
+      ],
+      "bbox_extent_nm": [
+       1440.0,
+       1184.0,
+       1624.0
+      ],
+      "touches_opposite_faces": false,
+      "surface_exits": 4,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 12.457802734375,
+      "branch_points": 12,
+      "end_points": 16,
+      "mean_radius_nm": 60.614200592041016,
+      "principal_axis_angle_to_z_deg": 27.839902654703504,
+      "elongation": 1.418973284660316
+     },
+     {
+      "role": "runs inside the section plane (xy)",
+      "id": 12,
+      "original_id": "864691135785967044",
+      "voxels": 253779,
+      "fraction_of_crop": 0.022947319878472223,
+      "volume_um3": 0.64967424,
+      "bbox_zyx": [
+       28,
+       62,
+       0,
+       75,
+       384,
+       384
+      ],
+      "bbox_extent_nm": [
+       1880.0,
+       2576.0,
+       3072.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 5,
+      "connected_components": 1,
+      "largest_component_share": 1.0,
+      "cable_length_um": 14.768349609375,
+      "branch_points": 5,
+      "end_points": 7,
+      "mean_radius_nm": 103.48332977294922,
+      "principal_axis_angle_to_z_deg": 64.76570078740774,
+      "elongation": 1.351695249922049
+     },
+     {
+      "role": "most cable and branching of the rest",
+      "id": 4,
+      "original_id": "864691135502744642",
+      "voxels": 368204,
+      "fraction_of_crop": 0.03329390914351852,
+      "volume_um3": 0.94260224,
+      "bbox_zyx": [
+       0,
+       92,
+       18,
+       75,
+       384,
+       384
+      ],
+      "bbox_extent_nm": [
+       3000.0,
+       2336.0,
+       2928.0
+      ],
+      "touches_opposite_faces": true,
+      "surface_exits": 5,
+      "connected_components": 2,
+      "largest_component_share": 0.9995464470782501,
+      "cable_length_um": 12.981783203125,
+      "branch_points": 7,
+      "end_points": 9,
+      "mean_radius_nm": 125.84574127197266,
+      "principal_axis_angle_to_z_deg": 18.540386681018436,
+      "elongation": 1.3191727240987021
+     }
+    ]
+   },
+   "stored_bytes": {
+    "instance": 734100,
+    "instance_bbox_zyx": 6696,
+    "instance_original_ids": 2232,
+    "instance_voxel_counts": 1116,
+    "raw": 7075647
+   },
+   "chunks": {
+    "instance": [
+     16,
+     128,
+     128
+    ],
+    "instance_bbox_zyx": null,
+    "instance_original_ids": null,
+    "instance_voxel_counts": null,
+    "raw": [
+     16,
+     128,
+     128
+    ]
+   },
+   "bytes": 7835703,
+   "sha256": "5ee1142ce87c72a08a309dfd0ca320cecdbb4eca37c3467e1f448d17fa75366c"
+  }
+ ],
+ "derived": [],
+ "checksum_note": "sha256 values are of the files shipped in this folder. scripts/make_samples.py reproduces the same arrays and attributes; the compressed bytes are identical only when the HDF5 library version is the same (shipped files: h5py 3.16.0, HDF5 2.0.0)."
+}
