@@ -35,9 +35,10 @@ def _pair_msd(x: torch.Tensor, axis: int, start: int, patch: int, prob: bool):
     if hi.numel() == 0:
         return None
     a, b = x.index_select(axis, hi), x.index_select(axis, hi - 1)
+    a, b = a.float(), b.float()
     if prob:
         a, b = a.sigmoid(), b.sigmoid()
-    return (a.float() - b.float()).pow(2).mean()
+    return (a - b).pow(2).mean()
 
 
 def _seam_and_interior(x: torch.Tensor, axis: int, patch: int, prob: bool):

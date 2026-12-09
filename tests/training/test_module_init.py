@@ -43,3 +43,19 @@ def test_optimizer_splits_dit_from_rest():
         in_dit = {id(p) in dit_ids for p in g["params"]}
         assert len(in_dit) == 1 and (g["lr"] == 1e-5) == in_dit.pop()
     assert m._dit_param_ids == dit_ids
+
+
+def test_non_finite_gradient_makes_a_true_no_op_step():
+    m = _module()
+    opt = m.configure_optimizers()
+    for p in m.parameters():
+        p.grad = torch.ones_like(p)
+    opt.step()                                    # momentum is now non-zero
+    before = [p.detach().clone() for p in m.parameters()]
+    for p in m.parameters():
+        p.grad = torch.ones_like(p)
+    m.model.dit.weight.grad[0, 0] = float("nan")
+    m.configure_gradient_clipping(opt, gradient_clip_val=None)
+    assert all(p.grad is None for p in m.parameters())
+    opt.step()
+    assert all(torch.equal(a, b) for a, b in zip(before, m.parameters()))

@@ -43,3 +43,22 @@ def test_mws_th_tie_is_deterministic_and_matches_reference():
     for r in runs:
         assert torch.equal(r, runs[0])
     assert runs[0].numpy().tolist() == ref.tolist()
+
+
+def test_affinity_mask_drops_edges_whose_partner_is_outside_the_crop():
+    from neurons.losses._common import affinity_validity_mask
+
+    fg = torch.ones(1, 10, 1, 1, dtype=torch.bool)
+    assert affinity_validity_mask(fg, [(-8, 0, 0)])[0, 0, :, 0, 0].tolist() == [0] * 8 + [1] * 2
+    assert affinity_validity_mask(fg, [(8, 0, 0)])[0, 0, :, 0, 0].tolist() == [1] * 2 + [0] * 8
+
+
+def test_dice_iou_skip_samples_without_foreground():
+    from neurons.metrics import compute_per_batch_dice, compute_per_batch_iou
+
+    full = torch.ones(1, 4, 4, 4, dtype=torch.long)
+    empty = torch.zeros(1, 4, 4, 4, dtype=torch.long)
+    both = torch.cat([full, empty])
+    for fn in (compute_per_batch_dice, compute_per_batch_iou):
+        assert fn(both, both) == 1.0
+        assert fn(empty, empty) != fn(empty, empty)            # NaN: nothing to score

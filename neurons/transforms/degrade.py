@@ -244,7 +244,9 @@ class RandResolutionDegraded(MapTransform, Randomizable):
             self.R.uniform(0.0, self.noise_std, size=(1, d, 1, 1)),
             dtype=coarse.dtype, device=coarse.device,
         )
-        return coarse + torch.randn_like(coarse) * std
+        # self.R, not torch's global RNG: validation reseeds self.R per index and must repeat.
+        noise = torch.as_tensor(self.R.standard_normal(coarse.shape), dtype=coarse.dtype, device=coarse.device)
+        return coarse + noise * std
 
     def _section_contrast(self, coarse: torch.Tensor) -> torch.Tensor:
         c, d, h, w = coarse.shape

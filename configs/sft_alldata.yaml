@@ -319,10 +319,9 @@ model:
   grounding_encoder: dinov3_vits16
   grounding_axes: [z, y, x]
   grounding_slice_stride: 4
-  # Batch 4 per GPU OOMs at 256^3 without recompute (the head's wide full-res
-  # stem pushes past 248 GiB).  Measured peak with dit + head recompute:
-  # 183.9 GiB at batch 4 (same effective batch, ~1.3x step time).
-  gradient_checkpointing: true
+  # Batch 2 per GPU with accumulate_grad_batches=2 preserves the effective
+  # batch size of 4 per GPU while fitting in 248 GiB VRAM without recompute.
+  gradient_checkpointing: false
   # The task forward reads the DiT at the degraded endpoint of the flow.
   feature_timestep: 1.0
 
@@ -471,11 +470,11 @@ training:
   use_distributed_sampler: false
   precision: bf16-true
   gradient_clip_val: 1.0
-  accumulate_grad_batches: 1
+  accumulate_grad_batches: 2
   val_check_interval: 1.0
   limit_train_batches: 500
   # Caps the batches per validation epoch (set by val_num_samples / val_batch_size).
-  limit_val_batches: 40
+  limit_val_batches: 100
   check_val_every_n_epoch: 10
   num_sanity_val_steps: 2
   log_every_n_steps: 100

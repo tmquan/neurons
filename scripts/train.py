@@ -420,7 +420,7 @@ def run_fit_with_recovery(
     try:
         trainer.fit(module, datamodule, ckpt_path=ckpt_path)
         return True
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):           # Lightning turns Ctrl-C into sys.exit(1)
         console.log("[yellow]Training interrupted by user.[/yellow]")
         return False
     except Exception as exc:

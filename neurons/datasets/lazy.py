@@ -222,6 +222,8 @@ def _read_patch(
 
 def _find_file(search_dir: Path, base_name: str) -> Optional[Path]:
     """Find a volume file by base name with common extensions."""
+    if not search_dir.is_dir():
+        return None
     for ext in (".h5", ".hdf5", ".tif", ".tiff"):
         candidate = search_dir / f"{base_name}{ext}"
         if candidate.exists():

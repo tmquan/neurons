@@ -84,9 +84,10 @@ def precompute_freqs_cis_3d(
     """
     gz, gy, gx = (int(g) for g in grid)
     freq, axis = rope_axes(head_dim)
-    z = torch.linspace(0, scale, gz)
-    y = torch.linspace(0, scale, gy)
-    x = torch.linspace(0, scale, gx)
+    # fp32 explicitly: Lightning's bf16-true makes bf16 the default dtype in forward.
+    z = torch.linspace(0, scale, gz, dtype=torch.float32)
+    y = torch.linspace(0, scale, gy, dtype=torch.float32)
+    x = torch.linspace(0, scale, gx, dtype=torch.float32)
     zz, yy, xx = torch.meshgrid(z, y, x, indexing="ij")
     pos = torch.stack([zz.reshape(-1), yy.reshape(-1), xx.reshape(-1)], dim=1)
     angles = pos[:, axis] * freq[None, :]

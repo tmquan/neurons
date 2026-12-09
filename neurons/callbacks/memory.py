@@ -121,15 +121,28 @@ class CudaMemoryLoggerCallback(pl.Callback):
             return
         self._log_instantaneous(pl_module, on_step=True)
 
+    def on_validation_epoch_start(
+        self, trainer: pl.Trainer, pl_module: pl.LightningModule
+    ) -> None:
+        # Lightning validates before on_train_epoch_end: keep the train peak aside.
+        if not torch.cuda.is_available():
+            return
+        device = torch.cuda.current_device()
+        if not trainer.sanity_checking:
+            self._train_peak = max(getattr(self, "_train_peak", 0), torch.cuda.max_memory_allocated(device))
+        torch.cuda.reset_peak_memory_stats(device)
+
     def on_train_epoch_end(
         self, trainer: pl.Trainer, pl_module: pl.LightningModule
     ) -> None:
         if not torch.cuda.is_available():
             return
         device = torch.cuda.current_device()
+        peak = max(getattr(self, "_train_peak", 0), torch.cuda.max_memory_allocated(device))
+        self._train_peak = 0
         pl_module.log(
             "cuda_memory/max_allocated_gb_train",
-            self._to_gb(torch.cuda.max_memory_allocated(device)),
+            self._to_gb(peak),
             on_step=False,
             on_epoch=True,
             prog_bar=False,

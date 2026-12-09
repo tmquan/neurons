@@ -899,7 +899,7 @@ class MutexWatershed(nn.Module):
         grow_max_distance: Max voxel distance a label grows into the band
             (``<= 0`` fills all background).  Keeps large true-background
             cores at ``0``.
-        gate_with_sem: Metadata for callers (e.g. the TB ImageLogger / a
+        gate_with_sem: Metadata for callers (e.g. the TB Joint3DImageLogger / a
             predict script): when ``True`` (default), gate the agglomeration
             with the predicted ``sem`` foreground (``sem > sem_gate_threshold``);
             when ``False``, run MWS unmasked so borders are the 1-voxel
@@ -954,7 +954,7 @@ class MutexWatershed(nn.Module):
         # ``sem`` foreground (``sem > sem_gate_threshold``).  When False, MWS
         # runs unmasked -- every voxel is labeled and segment borders are the
         # 1-voxel affinity cuts (no thick predicted-membrane rind).  This is
-        # metadata read by the caller (e.g. the TB ImageLogger); the eval
+        # metadata read by the caller (e.g. the TB Joint3DImageLogger); the eval
         # instance metric deliberately gates with the GT foreground instead.
         self.gate_with_sem = bool(gate_with_sem)
         self.sem_gate_threshold = float(sem_gate_threshold)

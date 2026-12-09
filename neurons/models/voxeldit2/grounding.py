@@ -172,6 +172,16 @@ class GroundingConditioner3D(nn.Module):
         self.encoder.eval()
         return self
 
+    def _apply(self, fn, recurse=True):
+        # Every cast (the wrapper's dtype, Lightning's bf16-true) keeps the frozen encoder
+        # and its ImageNet constants fp32; tokens are cast to dino_proj's dtype in forward.
+        super()._apply(fn, recurse)
+        self.encoder.float()
+        dev = self.image_mean.device
+        self.image_mean = torch.tensor(IMAGENET_MEAN, dtype=torch.float32, device=dev).view(1, 3, 1, 1)
+        self.image_std = torch.tensor(IMAGENET_STD, dtype=torch.float32, device=dev).view(1, 3, 1, 1)
+        return self
+
     def _section_offsets(self, p: int, device) -> torch.Tensor:
         stride = min(self.slice_stride, p)
         return torch.arange(stride // 2, p, stride, device=device)

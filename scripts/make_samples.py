@@ -11,7 +11,7 @@ The data tree is opened read-only. One HDF5 per sample, axis order (z, y, x):
   /instance_bbox_zyx      int32 (K+1, 6)           z0, y0, x0, z1, y1, x1, upper bounds exclusive (row 0 unused)
   root attributes         voxel_size_zyx_nm, axis_order, source_*, intensity_norm_*, label_convention, citation, licence, ...
 """
-import argparse, json, os
+import argparse, hashlib, json, os
 import h5py
 import numpy as np
 
@@ -208,10 +208,13 @@ def write_sample(c, data_root, out_dir):
         a["source_offset_zyx"] = np.asarray(c["offset_zyx"], dtype=np.int64)
         a["source_shape_zyx"] = np.asarray(c["shape_zyx"], dtype=np.int64)
         a["source_full_shape_zyx"] = np.asarray(full_shape, dtype=np.int64)
-        a["intensity_norm_min"] = float(norm["min"]) if norm else float("nan")
-        a["intensity_norm_max"] = float(norm["max"]) if norm else float("nan")
-        a["intensity_norm_source"] = os.path.basename(sidecar) if norm else "no sidecar next to the source file"
         p01, p99 = np.percentile(raw, [1, 99])
+        # load_sample needs a finite window with hi > lo
+        lo, hi = (float(norm["min"]), float(norm["max"])) if norm else (float(p01), float(p99))
+        if not hi > lo:
+            lo, hi = 0.0, 255.0
+        a["intensity_norm_min"], a["intensity_norm_max"] = lo, hi
+        a["intensity_norm_source"] = os.path.basename(sidecar) if norm else "p01/p99 of the crop (no sidecar next to the source file)"
         a["intensity_p01"], a["intensity_p99"] = float(p01), float(p99)
         a["label_convention"] = c["label_convention"]
         a["instance_id_order"] = "compact id 1 is the largest instance (descending voxel count, ties by ascending original id)" if c["seg"] else ""
@@ -240,9 +243,16 @@ if __name__ == "__main__":
         total += size
         rows.append(dict(name=c["name"], file=os.path.basename(path), role=c["role"], bytes=size, voxel_size_zyx_nm=c["voxel_size_zyx_nm"], shape_zyx=c["shape_zyx"],
                          source_raw=c["raw"], source_label=c["seg"], source_offset_zyx=c["offset_zyx"], label_convention=c["label_convention"],
-                         skeleton_subject_ids=c["skeleton_subject_ids"]))
+                         skeleton_subject_ids=c["skeleton_subject_ids"], sha256=hashlib.sha256(open(path, "rb").read()).hexdigest()))
         print(f"{os.path.basename(path):18s} {size / 1e6:7.2f} MB  (expected {c['expected_bytes'] / 1e6:.2f})")
-    json.dump(dict(layout_version=1, axis_order="zyx", total_bytes=total, samples=rows,
-                   derived=[dict(name="fib25_z32", derived_from="fib25", recipe="raw[p::4], instance[p::4], p in 0..3", voxel_size_zyx_nm=[32.0, 8.0, 8.0])]),
-              open(os.path.join(args.out, "manifest.json"), "w"), indent=1)
+    # Merge into an existing manifest: --only must not drop the samples it did not rewrite.
+    mpath = os.path.join(args.out, "manifest.json")
+    m = json.load(open(mpath)) if os.path.exists(mpath) else dict(layout_version=1, axis_order="zyx", derived=[])
+    entries = {r["name"]: r for r in m.get("samples", [])}
+    for r in rows:
+        entries[r["name"]] = {**entries.get(r["name"], {}), **r}
+    order = [c["name"] for c in CROPS]
+    m["samples"] = sorted(entries.values(), key=lambda r: order.index(r["name"]) if r["name"] in order else len(order))
+    m["total_bytes"] = sum(int(r["bytes"]) for r in m["samples"])
+    json.dump(m, open(mpath, "w"), indent=1)
     print(f"total {total / 1e6:.2f} MB -> {args.out}")

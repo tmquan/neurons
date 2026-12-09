@@ -339,7 +339,9 @@ def affinity_validity_mask(
     endpoints are foreground.  This drops the affinities between a
     foreground voxel and the background (and between two background
     voxels), so the loss only learns within-object / across-object
-    relations.
+    relations.  Edges whose partner ``v + o`` lies outside the crop are
+    invalid too: the replicate shift would pair ``v`` with the edge voxel,
+    a pair at the wrong distance (the Mutex Watershed drops those edges).
 
     Args:
         fg:      ``[B, D, H, W]`` boolean / float foreground mask.
@@ -353,7 +355,12 @@ def affinity_validity_mask(
     n = len(offsets)
     out = fg_b.new_zeros((fg_b.shape[0], n, *fg_b.shape[1:]), dtype=torch.uint8)
     for c, offset in enumerate(offsets):
-        out[:, c] = (fg_b & shift_nd(fg_b, offset)).to(torch.uint8)
+        v = fg_b & shift_nd(fg_b, offset)
+        for axis, comp in zip(range(1, v.dim()), offset):
+            k = min(abs(int(comp)), v.size(axis))
+            if k:
+                v.narrow(axis, 0 if comp < 0 else v.size(axis) - k, k).fill_(False)
+        out[:, c] = v.to(torch.uint8)
     return out
 
 

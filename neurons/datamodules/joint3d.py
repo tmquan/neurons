@@ -1126,10 +1126,17 @@ class Joint3DDataModule(pl.LightningDataModule):
                     # Uniform: each listed val volume is a representative.
                     # Voxel weighting hides the smaller volume that shares a grid.
                     sampling = "uniform" if self.val_balance == "dataset" else "voxels"
-                    ds = self._build_group(
-                        task, res, members, self.val_num_samples, deterministic=True,
-                        label_convention=conv, volume_sampling=sampling,
-                    )
+                    try:
+                        ds = self._build_group(
+                            task, res, members, self.val_num_samples, deterministic=True,
+                            label_convention=conv, volume_sampling=sampling,
+                        )
+                    except ValueError:
+                        logger.warning(
+                            "Joint val group skipped (no usable volumes): task=%s %s",
+                            task, name or self._dataset_name(members[0]),
+                        )
+                        continue
                     v_datasets.append(ds)
                     v_specs.append((v_off, len(ds), self.val_batch_size))
                     v_names.append(name or self._dataset_name(members[0]))
@@ -1161,7 +1168,11 @@ class Joint3DDataModule(pl.LightningDataModule):
         )
 
     def train_dataloader(self) -> DataLoader:
-        return self._loader(self.train_dataset, self._train_groups, shuffle=True, shard=False)
+        dl = self._loader(self.train_dataset, self._train_groups, shuffle=True, shard=False)
+        # Lightning never calls set_epoch on a batch sampler: a resumed run would replay epoch 0's order.
+        trainer = getattr(self, "trainer", None)
+        dl.batch_sampler._epoch = int(getattr(trainer, "current_epoch", 0) or 0)
+        return dl
 
     def val_dataloader(self) -> Optional[DataLoader]:
         if self.val_dataset is None:

@@ -71,8 +71,7 @@ def compute_per_point_dice(
     p_oh, t_oh = _to_onehot_pair(pred.cpu(), target.cpu(), num_classes, ignore_index)
     metric = DiceMetric(include_background=False, reduction="mean", ignore_empty=True)
     result = metric(p_oh, t_oh)
-    val = result.nanmean().item()
-    return val if val == val else 0.0  # handle NaN
+    return result.nanmean().item()  # NaN when the target has no foreground
 
 
 def compute_per_batch_dice(
@@ -81,12 +80,10 @@ def compute_per_batch_dice(
     num_classes: int = 2,
     ignore_index: int = -100,
 ) -> float:
-    """Mean Dice averaged over a batch [B, ...]."""
-    total, count = 0.0, 0
-    for b in range(pred.shape[0]):
-        total += compute_per_point_dice(pred[b], target[b], num_classes, ignore_index)
-        count += 1
-    return total / count if count > 0 else 0.0
+    """Mean Dice over the samples of a batch [B, ...] that have foreground; NaN if none has."""
+    vals = [compute_per_point_dice(pred[b], target[b], num_classes, ignore_index) for b in range(pred.shape[0])]
+    vals = [v for v in vals if v == v]
+    return sum(vals) / len(vals) if vals else float("nan")
 
 
 # ======================================================================
@@ -103,8 +100,7 @@ def compute_per_point_iou(
     p_oh, t_oh = _to_onehot_pair(pred.cpu(), target.cpu(), num_classes, ignore_index)
     metric = MeanIoU(include_background=False, reduction="mean", ignore_empty=True)
     result = metric(p_oh, t_oh)
-    val = result.nanmean().item()
-    return val if val == val else 0.0  # handle NaN
+    return result.nanmean().item()  # NaN when the target has no foreground
 
 
 def compute_per_batch_iou(
@@ -113,9 +109,7 @@ def compute_per_batch_iou(
     num_classes: int = 2,
     ignore_index: int = -100,
 ) -> float:
-    """Mean IoU averaged over a batch [B, ...]."""
-    total, count = 0.0, 0
-    for b in range(pred.shape[0]):
-        total += compute_per_point_iou(pred[b], target[b], num_classes, ignore_index)
-        count += 1
-    return total / count if count > 0 else 0.0
+    """Mean IoU over the samples of a batch [B, ...] that have foreground; NaN if none has."""
+    vals = [compute_per_point_iou(pred[b], target[b], num_classes, ignore_index) for b in range(pred.shape[0])]
+    vals = [v for v in vals if v == v]
+    return sum(vals) / len(vals) if vals else float("nan")

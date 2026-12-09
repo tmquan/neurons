@@ -221,10 +221,7 @@ class VoxelDiT2Wrapper3D(nn.Module):
         self._backbone_loaded = False
         if pretrained:
             self._load_pretrained(checkpoint, cache_dir, hf_token)
-        self.dit.to(self._dtype)
-        if self.dit.dino_conditioner is not None:
-            # Frozen grounding encoder stays fp32; its tokens are cast to the projection dtype in forward.
-            self.dit.dino_conditioner.encoder.float()
+        self.dit.to(self._dtype)             # the grounding encoder stays fp32 (GroundingConditioner3D._apply)
 
         depth = self.dit.depth
         if feature_layers is not None:
@@ -532,7 +529,7 @@ class VoxelDiT2Wrapper3D(nn.Module):
             x0, _ = self._to_model_space(c_smooth)
             x0, x1 = x0.detach().float(), x1.detach().float()
             lo, hi = self._flow_t_range
-            t = torch.empty(x0.shape[0], device=x0.device).uniform_(lo, hi)
+            t = torch.empty(x0.shape[0], device=x0.device, dtype=torch.float32).uniform_(lo, hi)
             x_t, _ = interpolate_rectified_flow(x0, x1, t)
             t_in = self._timesteps(t, x_t.shape[0], x_t.device)
             cond = self._text_condition(prompts, x_t)

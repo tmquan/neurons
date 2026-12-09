@@ -19,8 +19,12 @@ def worker_init(worker_id: int, rank: int = 0) -> None:
     info = get_worker_info()
     if info is None or info.dataset is None:
         return
+    import numpy as np
+
     subs = getattr(info.dataset, "datasets", [info.dataset])
     for i, ds in enumerate(subs):
         tf = getattr(ds, "transform", None)
         if hasattr(tf, "set_random_state"):
-            tf.set_random_state(seed=(int(info.seed) + 7919 * i) % (2 ** 32))
+            # info.seed is the same on every rank (seed_everything); mix the rank in.
+            seed = np.random.SeedSequence([int(info.seed), int(rank), i]).generate_state(1)[0]
+            tf.set_random_state(seed=int(seed))

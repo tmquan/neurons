@@ -414,12 +414,13 @@ class BaseCircuitModule(pl.LightningModule):
                     k for k, v in losses.items()
                     if isinstance(v, torch.Tensor) and not torch.isfinite(v).all()
                 ]
+                # Returning None would skip backward on this rank only, which
+                # DDP rejects; the gradient guard drops the step on every rank.
                 warnings.warn(
                     f"NaN/Inf total loss at step {self.global_step} — "
-                    f"skipping backward (keys={nan_keys}).",
+                    f"the gradient guard drops this step (keys={nan_keys}).",
                     stacklevel=2,
                 )
-                return None
 
         prefix = self._scalar_prefix("train")
         bs = images.shape[0]
@@ -571,16 +572,10 @@ class BaseCircuitModule(pl.LightningModule):
             reduce(correct, "b ... -> ", "sum") / denom,
             bs,
         )
-        self._accum(
-            f"{metric}/iou",
-            compute_per_batch_iou(sem_pred, sem_gt, num_classes=2,
-                                  ignore_index=ignore_index), bs,
-        )
-        self._accum(
-            f"{metric}/dice",
-            compute_per_batch_dice(sem_pred, sem_gt, num_classes=2,
-                                   ignore_index=ignore_index), bs,
-        )
+        for key, fn in (("iou", compute_per_batch_iou), ("dice", compute_per_batch_dice)):
+            v = fn(sem_pred, sem_gt, num_classes=2, ignore_index=ignore_index)
+            if v == v:  # NaN: no sample of the batch has foreground
+                self._accum(f"{metric}/{key}", v, bs)
 
     def _accumulate_instance_metrics(
         self,
@@ -597,7 +592,7 @@ class BaseCircuitModule(pl.LightningModule):
         # Head emits aff as raw logits -> sigmoid to probabilities for MWS.
         # One device-to-host copy; the four metrics below then read host memory.
         ins_pred = self.agglomerator(
-            head_pred[:, self.criterion.aff_slice].sigmoid().float(), fg_mask,
+            head_pred[:, self.criterion.aff_slice].float().sigmoid(), fg_mask,   # bf16 sigmoid ties MWS priorities near 1
         ).cpu()
         ins_gt = targets["labels"].cpu()
         metric = f"{prefix}/ins/metric"
@@ -779,6 +774,19 @@ class BaseCircuitModule(pl.LightningModule):
     # Scheduled DiT thaw (``model.freeze_dit_backbone: N`` warm-up)
     # ------------------------------------------------------------------
 
+    def on_fit_start(self) -> None:
+        # DDP registers only params that require grad when it wraps the model; a DiT
+        # thawed later would train unsynchronised on every rank.
+        if getattr(self.model, "dit_thaw_epoch", None) is not None and self.trainer.world_size > 1:
+            raise ValueError(
+                "model.freeze_dit_backbone: N (scheduled thaw) is single-GPU only; "
+                "use true/false under DDP."
+            )
+        # seed_everything gives every rank the same RNG, so all ranks would draw the
+        # same flow times and dropout masks. DDP has already synced the weights here.
+        if self.trainer.world_size > 1:
+            torch.manual_seed(torch.initial_seed() + self.global_rank)
+
     def on_train_epoch_start(self) -> None:
         """Thaw the DiT backbone when the configured warm-up epoch arrives.
 
@@ -812,7 +820,7 @@ class BaseCircuitModule(pl.LightningModule):
     def configure_gradient_clipping(
         self, optimizer, gradient_clip_val=None, gradient_clip_algorithm=None,
     ) -> None:
-        """Zero every gradient when any is non-finite, then clip.
+        """Drop every gradient when any is non-finite, else clip.
 
         Hot-path version of the previous per-parameter scan (which
         called ``p.grad.isnan().any()`` and ``.isinf().any()`` on every
@@ -826,13 +834,9 @@ class BaseCircuitModule(pl.LightningModule):
 
         On a clean step the cost is one ``_foreach_norm`` call plus a
         single ``isfinite`` reduction + bool cast (a few microseconds);
-        on a bad step we additionally zero every gradient with
-        ``_foreach_zero_``, which is itself a fused kernel.
-
-        Behaviour is otherwise identical to the previous path: on a
-        non-finite batch every gradient is zeroed before the clipper
-        runs, so the optimiser sees a no-op step rather than NaN
-        weights.
+        on a bad step every gradient is set to None and the clipper is
+        skipped, so the optimiser skips every parameter (a true no-op step:
+        no momentum, no weight decay, no step count).
 
         Non-finite-batch events are emitted at DEBUG level (silent by
         default). bf16-true with ``gradient_clip_val=1.0`` can still trip
@@ -855,12 +859,16 @@ class BaseCircuitModule(pl.LightningModule):
             norms = torch._foreach_norm(grads)
             norm_stack = torch.stack(norms)
             if not bool(torch.isfinite(norm_stack).all()):
-                torch._foreach_zero_(grads)
+                # None, not zero: AdamW would still apply momentum and weight decay to a zero grad.
+                for group in optimizer.param_groups:
+                    for p in group["params"]:
+                        p.grad = None
                 _GRAD_GUARD_LOG_FN(
-                    "Zeroed all %d gradients at step %d (one or more "
+                    "Dropped all %d gradients at step %d (one or more "
                     "non-finite per-tensor norms).",
                     len(grads), self.global_step,
                 )
+                return
         if not gradient_clip_val:
             return
 
@@ -983,8 +991,6 @@ class BaseCircuitModule(pl.LightningModule):
                 track = every > 0 and step_idx % every == 0
             except Exception:
                 track = False
-            if not module.training_config.get("gradient_clip_val"):
-                module._note_dit_grad(self, None)
             before = None
             params: list = []
             if track and isinstance(self, MasterAdamW):

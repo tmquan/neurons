@@ -344,7 +344,8 @@ class Joint3DImageLogger(pl.Callback):
             field_w = float(getattr(crit_cfg, "weight_dif", 0.0) or 0.0)
             diffusion_steps = int(getattr(crit_cfg, "diffusion_steps", 1) or 1)
             # Euler costs diffusion_steps DiT forwards per sample: draw it only on validation epochs.
-            euler_epoch = pl_module.current_epoch % (getattr(trainer, "check_val_every_n_epoch", 1) or 1) == 0
+            n_val = getattr(trainer, "check_val_every_n_epoch", 1) or 1
+            euler_epoch = trainer.sanity_checking or (pl_module.current_epoch + 1) % n_val == 0   # Lightning validates then
             if callable(few_fn) and field_w > 0 and diffusion_steps > 0 and euler_epoch:
                 few_parts = [
                     few_fn(images[i:i + 1], steps=diffusion_steps, **_prompt_kw(batch, i))
@@ -573,7 +574,7 @@ class Joint3DImageLogger(pl.Callback):
         agg = getattr(pl_module, "agglomerator", None)
         offsets = getattr(agg, "offsets", AFFINITY_OFFSETS) if agg else AFFINITY_OFFSETS
         n_pull = getattr(agg, "n_pull", N_PULL) if agg else N_PULL
-        aff = pooled[:, crit.aff_slice].sigmoid().float()
+        aff = pooled[:, crit.aff_slice].float().sigmoid()
         names = _curated_aff_names(offsets, n_pull)
         # Same xy section as the true/label, true/sem and pred/sem xy planes:
         # those use the texture fraction (or the mid-slice), not ``frac_z``.
