@@ -245,7 +245,7 @@ model:
   grounding_axes: [z, y, x]
   grounding_slice_stride: 4
   # Same as sft_alldata.yaml: the trilinear head's full-res skip stem needs dit + head recompute at batch 4.
-  gradient_checkpointing: true
+  gradient_checkpointing: false
   # The task forward reads the DiT at the degraded endpoint of the flow.
   feature_timestep: 1.0
 
@@ -273,6 +273,10 @@ loss:
   type: joint3d
   recon_loss: l1
   weight_rec: 1.0
+  # Full-grid continuity on coarse crops: stops the intra-bin block artifacts
+  # in pred/recon (the pooled L1 leaves 4 nm detail inside each native bin
+  # unsupervised). Same smooth target as the flow loss (0.5 * smooth there).
+  recon_smooth_weight: 0.5
   weight_dif: 1.0
   diffusion_steps: 35
   weight_seg: 0.0

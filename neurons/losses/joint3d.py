@@ -60,6 +60,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from neurons.losses.affinity import AffinityFGLoss
 from neurons.losses._common import regression_loss_fn
@@ -147,6 +148,11 @@ class Joint3DReconSegLoss(nn.Module):
         recon_loss: Regression family for the reconstruction term
             (``l1`` / ``mse`` / ``smooth_l1``; default ``l1``).
         weight_rec: Scalar weight on the reconstruction term.
+        recon_smooth_weight: Weight of the full-grid continuity term added to
+            the reconstruction loss on coarse (native-voxel) crops. It matches
+            ``raw`` on the 4 nm grid to the trilinear interpolation of the
+            measured native voxels, so the detail inside each native bin is
+            pulled toward what the data supports. ``0`` (default) disables it.
         weight_seg: Scalar weight on the segmentation term.
         weight_ssl / weight_sft: Per-branch multipliers on that branch's
             *total* (up/down-weight a whole branch independently of how often
@@ -188,6 +194,7 @@ class Joint3DReconSegLoss(nn.Module):
         *,
         recon_loss: str = "l1",
         weight_rec: float = 1.0,
+        recon_smooth_weight: float = 0.0,
         weight_seg: float = 1.0,
         weight_ssl: float = 1.0,
         weight_sft: float = 1.0,
@@ -220,6 +227,7 @@ class Joint3DReconSegLoss(nn.Module):
         self._recon_fn = regression_loss_fn(recon_loss)
         self.recon_loss = recon_loss
         self.weight_rec = float(weight_rec)
+        self.recon_smooth_weight = float(recon_smooth_weight)
         self.weight_seg = float(weight_seg)
         self.weight_ssl = float(weight_ssl)
         self.weight_sft = float(weight_sft)
@@ -319,6 +327,46 @@ class Joint3DReconSegLoss(nn.Module):
     # ------------------------------------------------------------------
 
     def _recon_term(
+        self, head: torch.Tensor, recon_image: torch.Tensor,
+        native_size: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """Pooled reconstruction term plus the optional continuity term."""
+        loss = self._recon_term_pooled(head, recon_image, native_size)
+        if self.recon_smooth_weight > 0 and native_size is not None:
+            target = _as_channeled(recon_image, head.dim()).to(torch.float32)
+            smooth = self._smooth_term(head[:, self.raw_slice], target, native_size)
+            loss = loss + self.recon_smooth_weight * smooth
+        return loss
+
+    def _smooth_term(
+        self, raw: torch.Tensor, target: torch.Tensor, native_size: torch.Tensor,
+    ) -> torch.Tensor:
+        """Full-grid continuity of ``raw`` inside each native bin.
+
+        The pooled L1 only constrains each bin's mean, so the 4 nm detail
+        within a bin (block edges and ringing on a coarse input) gets no
+        gradient.  This matches ``raw`` on the 4 nm grid to the trilinear
+        interpolation of the measured native voxels, the same smooth endpoint
+        that :meth:`VoxelDiT2Wrapper3D.rectified_flow_loss` uses.  Samples
+        already at 4 nm contribute zero.
+        """
+        if native_size.dim() == 1:
+            native_size = native_size.unsqueeze(0).expand(raw.shape[0], -1)
+        fine = tuple(int(s) for s in raw.shape[-3:])
+        losses = []
+        for i in range(raw.shape[0]):
+            nat = tuple(int(v) for v in native_size[i].tolist())
+            if nat == fine:
+                losses.append(raw.new_zeros(()))
+                continue
+            native_vox = _native_from_nearest(target[i:i + 1].float(), nat)
+            smooth = F.interpolate(
+                native_vox, size=fine, mode="trilinear", align_corners=False,
+            )
+            losses.append(self._recon_fn(raw[i:i + 1].float(), smooth.detach()))
+        return torch.stack(losses).mean()
+
+    def _recon_term_pooled(
         self, head: torch.Tensor, recon_image: torch.Tensor,
         native_size: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
@@ -598,6 +646,7 @@ class Joint3DReconSegLoss(nn.Module):
         return (
             f"{self.__class__.__name__}(seg={self.seg!r}, "
             f"recon_loss={self.recon_loss}, weight_rec={self.weight_rec}, "
+            f"recon_smooth_weight={self.recon_smooth_weight}, "
             f"weight_seg={self.weight_seg}, weight_ssl={self.weight_ssl}, "
             f"weight_sft={self.weight_sft}, weight_dif={self.weight_dif}, "
             f"diffusion_steps={self.diffusion_steps}, "
